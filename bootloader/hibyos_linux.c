@@ -686,8 +686,8 @@ int main(int argc, char **argv)
         }
         else if(mode == BOOT_ROCKBOX)
         {
-#if defined(HIBY_R3PROII) || defined(HIBY_R1) || defined(HIDIZS_AP80MAX)
-            /* Suspend bluetooth as it's not currently supported */
+#if defined(HIBY_R3PROII) || defined(HIDIZS_AP80MAX)
+            /* Suspend bluetooth before booting Rockbox (R1 keeps it for the BT backend). */
             system("/usr/bin/bt_suspend");
 #endif
 #if defined(HIDIZS_AP80MAX)
