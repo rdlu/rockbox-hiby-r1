@@ -3153,7 +3153,13 @@ static int build_index(int index_type, struct tagcache_header *h, int tmpfd)
 #endif /*defined(PLUGIN)*/
             {
                 if (TAGCACHE_IS_UNIQUE(index_type))
-                    error = !tempbuf_insert(build_idx_buf, i, -1, true);
+                    /* Reference the first track that carries this tag value
+                       (instead of no track at all, -1) so numeric tags like
+                       year stay resolvable when browsing unique-tag levels
+                       (e.g. year-formatted album lists via tagnavi %format).
+                       Duplicate values keep the first inserter's idx_id. */
+                    error = !tempbuf_insert(build_idx_buf, i,
+                                            tcmh.tch.entry_count + i, true);
                 else
                     error = !tempbuf_insert(build_idx_buf, i,
                                             tcmh.tch.entry_count + i, false);
@@ -4596,18 +4602,26 @@ static bool load_tagcache(void)
 
             if (idx_id != -1 || tag == tag_filename) /* filename NOT optional */
             {
+                /* For unique tags idx_id is only a first-track hint (see
+                   build_index); it can go stale when that track is deleted
+                   and the entry moves in a later commit. Not corruption. */
                 if (idx_id < 0 || idx_id >= tcmh.tch.entry_count)
                 {
-                    logf("corrupt tagfile entry:tag=%d:idxid=%d", tag, idx_id);
-                    goto failure;
+                    if (!TAGCACHE_IS_UNIQUE(tag))
+                    {
+                        logf("corrupt tagfile entry:tag=%d:idxid=%d", tag, idx_id);
+                        goto failure;
+                    }
                 }
-
-                if (idx->tag_seek[tag] != pos)
+                else if (idx->tag_seek[tag] != pos)
                 {
-                    logf("corrupt data structures!:");
-                    logf("  tag_seek[%d]=%" PRId32 ":pos=%ld", tag,
-                         idx->tag_seek[tag], (long) pos);
-                    goto failure;
+                    if (!TAGCACHE_IS_UNIQUE(tag))
+                    {
+                        logf("corrupt data structures!:");
+                        logf("  tag_seek[%d]=%" PRId32 ":pos=%ld", tag,
+                             idx->tag_seek[tag], (long) pos);
+                        goto failure;
+                    }
                 }
             }
 
