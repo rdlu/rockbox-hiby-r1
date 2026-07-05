@@ -15,7 +15,8 @@
 #include "pcm-alsa-hiby.h"
 
 static void open_hwdev(const char *device, snd_pcm_stream_t mode);
-static void pcm_dma_apply_settings_nolock(void);
+static int set_hwparams(snd_pcm_t *handle, unsigned long sampr);
+static int set_swparams(snd_pcm_t *handle);
 static void pcm_pump_locked(snd_pcm_t *handle);
 
 static pthread_t hiby_pcm_poll_thread;
@@ -62,8 +63,18 @@ int pcm_alsa_switch_playback_device(const char *device)
 
     hiby_pcm_mutex_init_once();
     pthread_mutex_lock(&pcm_mtx);
+    /* open_hwdev() resets last_sample_rate on a real reopen; re-apply the
+     * previously configured rate on the new device (upstream replaced
+     * pcm_dma_apply_settings_nolock() with the sink_set_freq API, which
+     * skips the reconfigure when the rate is unchanged) */
+    unsigned int prev_rate = last_sample_rate;
     open_hwdev(playback_dev, SND_PCM_STREAM_PLAYBACK);
-    pcm_dma_apply_settings_nolock();
+    if (prev_rate != 0 && handle && last_sample_rate != prev_rate)
+    {
+        set_hwparams(handle, prev_rate);
+        set_swparams(handle);
+        last_sample_rate = prev_rate;
+    }
     rc = (current_alsa_device == playback_dev) ? 0 : -1;
     pthread_mutex_unlock(&pcm_mtx);
     return rc;
