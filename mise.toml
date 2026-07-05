@@ -1,0 +1,88 @@
+# Rockbox HiBy R1 (r1-custom) build tooling
+# Toolchain: ~/Projects/rockbox-toolchain (tools/rockboxdev.sh --target=y)
+# Card layout comes from `make zip` — do NOT use `make install` (app layout).
+
+[env]
+_.path = ["{{env.HOME}}/Projects/rockbox-toolchain/bin"]
+SDCARD = "/run/media/rdlu/MUSIC"
+VOICE_LANGS = "english-us,portugues-brasileiro"
+
+[tasks.configure]
+description = "Configure the main hibyr1 build (build-r1/)"
+run = """
+mkdir -p build-r1
+cd build-r1 && ../tools/configure --target=hibyr1 --type=N
+"""
+
+[tasks.build]
+description = "Compile Rockbox (configures first if needed)"
+run = """
+[ -f build-r1/Makefile ] || mise run configure
+make -C build-r1 -j$(nproc)
+"""
+
+[tasks.zip]
+description = "Package build-r1/rockbox.zip (.rockbox tree)"
+depends = ["build"]
+run = "make -C build-r1 zip"
+
+[tasks.deploy]
+description = "Build + install onto the SD card (preserves config/themes/keyremap)"
+depends = ["zip"]
+run = """
+mountpoint -q "$SDCARD" || { echo "SD card not mounted at $SDCARD"; exit 1; }
+stage=$(mktemp -d)
+unzip -q build-r1/rockbox.zip -d "$stage"
+rsync -rt --modify-window=2 "$stage/.rockbox/" "$SDCARD/.rockbox/"
+rm -rf "$stage"
+sync
+grep Version "$SDCARD/.rockbox/rockbox-info.txt"
+echo "Deployed. Safe to unmount."
+"""
+
+[tasks.configure-voice]
+description = "Configure the voice build (build-voice/, espeak-ng, $VOICE_LANGS)"
+run = """
+mkdir -p build-voice
+cd build-voice && ../tools/configure --target=hibyr1 --type=AV --tts=e --language=$VOICE_LANGS
+"""
+
+[tasks.voices]
+description = "Build voice files for $VOICE_LANGS"
+run = """
+[ -f build-voice/Makefile ] || mise run configure-voice
+make -C build-voice voice -j$(nproc)
+ls -la build-voice/*.voice
+"""
+
+[tasks.deploy-voices]
+description = "Copy built .voice files onto the SD card"
+depends = ["voices"]
+run = """
+mountpoint -q "$SDCARD" || { echo "SD card not mounted at $SDCARD"; exit 1; }
+cp -v build-voice/*.voice "$SDCARD/.rockbox/langs/"
+sync
+"""
+
+[tasks.update-src]
+description = "Fetch upstream master and rebase r1-custom onto it"
+run = """
+git fetch origin master
+git rebase origin/master
+git log --oneline -3
+"""
+
+[tasks.full]
+description = "Update sources, rebuild everything, deploy build + voices"
+run = """
+mise run update-src
+mise run deploy
+mise run deploy-voices
+"""
+
+[tasks.clean]
+description = "Remove build output (keeps configure state)"
+run = """
+[ -f build-r1/Makefile ] && make -C build-r1 clean || true
+[ -f build-voice/Makefile ] && make -C build-voice clean || true
+"""
