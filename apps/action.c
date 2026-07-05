@@ -748,6 +748,10 @@ static inline void action_code_lookup(action_last_t *last, action_cur_t *cur)
 * on user selection it will be locked
 * or unlocked as well
 */
+/* short backlight timeout while locked, in seconds; the unlocked timeout
+ * is the regular user setting (Settings > Display > LCD > Backlight) */
+#define LOCKED_BACKLIGHT_TIMEOUT 5
+
 static inline void do_key_lock(bool lock)
 {
     action_last.keys_locked = lock;
@@ -760,6 +764,10 @@ static inline void do_key_lock(bool lock)
     {
         button_enable_touch(!lock);
     }
+#endif
+#ifdef HAVE_BACKLIGHT
+    backlight_set_timeout(lock ? LOCKED_BACKLIGHT_TIMEOUT
+                               : global_settings.backlight_timeout);
 #endif
 }
 
@@ -895,6 +903,16 @@ static inline void do_softlock(action_last_t *last, action_cur_t *cur)
 	{
 	    return;
 	}
+        /* locked with the screen off: the first press only wakes the
+         * screen (still locked); a second press unlocks */
+        if (last->keys_locked && !is_backlight_on(false))
+        {
+            action_handle_backlight(true, false);
+            last->button = BUTTON_NONE;
+            button_clear_queue();
+            cur->action = ACTION_REDRAW;
+            return;
+        }
 #endif
         last->unlock_combo = cur->button;
         do_key_lock(!last->keys_locked);
