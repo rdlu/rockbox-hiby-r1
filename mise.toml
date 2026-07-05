@@ -80,6 +80,16 @@ mise run deploy
 mise run deploy-voices
 """
 
+[tasks.unmount]
+description = "Flush writes and unmount the SD card"
+run = """
+mountpoint -q "$SDCARD" || { echo "Nothing mounted at $SDCARD"; exit 0; }
+dev=$(findmnt -n -o SOURCE "$SDCARD")
+echo "Flushing writes …"
+sync
+udisksctl unmount -b "$dev"
+"""
+
 [tasks.clean]
 description = "Remove build output (keeps configure state)"
 run = """
