@@ -52,6 +52,15 @@ const char *hiby_pcm_get_bt_mac(void);
 bool pcm_alsa_hiby_device_lost(void);
 void pcm_alsa_hiby_mark_route_lost(void);
 
+/* hosted path translation (/.rockbox/... -> SD card) returning a plain fd;
+ * file.h isn't included here because its read/write/close macros would
+ * also apply to the sys_server socket code */
+int app_open(const char *path, int oflag, ...);
+int app_remove(const char *path);
+
+/* last connected headphones, reconnected automatically at boot */
+#define BT_SAVED_DEVICE_FILE ROCKBOX_DIR "/bt_device.txt"
+
 #define BT_MAX_DEVICES 32
 #define BT_NAME_LEN 80
 #define BT_LOCAL_PLAYBACK_DEVICE "plughw:0,0"
@@ -87,9 +96,58 @@ static char bt_active_codec[16];
  * headphones go away and re-routes when they come back. */
 static bool bt_auto_route = false;  /* user connected; cleared on disconnect */
 static bool bt_busy = false;        /* menu connect/disconnect in progress */
+static bool bt_boot_pending = false; /* saved device: bring BT up at boot */
 static unsigned int bt_monitor_thread_id = 0;
 static long bt_monitor_stack[(DEFAULT_STACK_SIZE + 0x2000) / sizeof(long)];
 static void bt_start_monitor(void);
+
+static bool bt_is_mac(const char *s)
+{
+    int i;
+
+    for (i = 0; i < 17; i++)
+    {
+        if ((i % 3) == 2 ? s[i] != ':' : !isxdigit((unsigned char)s[i]))
+            return false;
+    }
+    return true;
+}
+
+static void bt_save_device(const char *mac)
+{
+    int fd = app_open(BT_SAVED_DEVICE_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+
+    if (fd < 0)
+        return;
+    if (write(fd, mac, 17) != 17 || write(fd, "\n", 1) != 1)
+        fprintf(stderr, "[bt] cannot save %s\n", BT_SAVED_DEVICE_FILE);
+    close(fd);
+}
+
+static void bt_forget_device(void)
+{
+    app_remove(BT_SAVED_DEVICE_FILE);
+}
+
+static bool bt_load_device(char *mac_out)
+{
+    char buf[32];
+    ssize_t n;
+    int fd = app_open(BT_SAVED_DEVICE_FILE, O_RDONLY);
+
+    if (fd < 0)
+        return false;
+    n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n < 17)
+        return false;
+    buf[17] = '\0';
+    if (!bt_is_mac(buf))
+        return false;
+
+    memcpy(mac_out, buf, 18);
+    return true;
+}
 
 static const char *bt_codec_preference[] = {
     "LDAC", "aptX-HD", "aptX", "SBC", NULL
@@ -1105,6 +1163,7 @@ static void bt_connect_device(const struct bt_device *device)
     if (routed)
     {
         bt_auto_route = true;
+        bt_save_device(device->mac);
         bt_start_monitor();
     }
 }
@@ -1129,6 +1188,7 @@ static void bt_disconnect(void)
     }
 
     bt_set_selected_mac(NULL);
+    bt_forget_device();
     bt_active_codec[0] = '\0';
     bt_route_to_local(false);
     bt_busy = false;
@@ -1159,6 +1219,30 @@ static void bt_monitor_thread(void)
     {
         sleep(HZ / 2);
         n++;
+
+        if (bt_boot_pending && !bt_busy)
+        {
+            /* saved headphones: power the stack up and ask them to connect
+             * once; if they're off, they reconnect on their own when turned
+             * on and the "back" path below picks them up */
+            char cmd[96];
+            char reply[BT_SYS_REPLY_MAX];
+
+            bt_boot_pending = false;
+            bt_busy = true;
+            if (bt_prepare_stack())
+            {
+                fprintf(stderr, "[bt] boot: connecting %s\n", bt_selected_mac);
+                snprintf(cmd, sizeof(cmd), "BT:CONNECT:%s", bt_selected_mac);
+                bt_sys_command(cmd, reply, sizeof(reply));
+            }
+            else
+            {
+                fprintf(stderr, "[bt] boot: bluetooth stack unavailable\n");
+            }
+            bt_busy = false;
+            n = 3; /* check for the PCM on the next pass */
+        }
 
         if (bt_busy || !bt_selected_mac[0])
         {
@@ -1215,6 +1299,20 @@ static void bt_monitor_thread(void)
             bt_busy = false;
         }
     }
+}
+
+/* Called once at boot: resume following the last connected headphones. */
+void hiby_bluetooth_init(void)
+{
+    char mac[18];
+
+    if (!bt_load_device(mac))
+        return;
+
+    bt_set_selected_mac(mac);
+    bt_auto_route = true;
+    bt_boot_pending = true;
+    bt_start_monitor();
 }
 
 static void bt_start_monitor(void)

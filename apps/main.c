@@ -61,6 +61,9 @@
 #include "talk.h"
 #include "plugin.h"
 #include "misc.h"
+#ifdef HIBY_LINUX
+#include "hiby_bluetooth.h"
+#endif
 #include "dircache.h"
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
@@ -241,6 +244,10 @@ int main(void)
 
     global_status.last_volume_change = 0;
     validate_start_directory_init();
+#ifdef HIBY_LINUX
+    /* follow the last connected bluetooth headphones */
+    hiby_bluetooth_init();
+#endif
     /* no calls INIT_ATTR functions after this point anymore!
      * see definition of INIT_ATTR in config.h */
     CHART(">root_menu");
