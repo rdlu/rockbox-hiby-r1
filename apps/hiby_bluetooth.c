@@ -31,6 +31,11 @@
 #include <sys/time.h>
 #include <sys/un.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
 
 #include "kernel.h"
 #include "audio.h"
@@ -43,6 +48,9 @@
  * target-specific PCM implementation. */
 int pcm_alsa_switch_playback_device(const char *device);
 void hiby_pcm_set_bt_mac(const char *mac);
+const char *hiby_pcm_get_bt_mac(void);
+bool pcm_alsa_hiby_device_lost(void);
+void pcm_alsa_hiby_mark_route_lost(void);
 
 #define BT_MAX_DEVICES 32
 #define BT_NAME_LEN 80
@@ -75,6 +83,14 @@ static char bt_bt_playback_dev[2][96];
 static unsigned int bt_bt_playback_dev_next = 0;
 static char bt_active_codec[16];
 
+/* Background route monitor: falls back to the local output when the
+ * headphones go away and re-routes when they come back. */
+static bool bt_auto_route = false;  /* user connected; cleared on disconnect */
+static bool bt_busy = false;        /* menu connect/disconnect in progress */
+static unsigned int bt_monitor_thread_id = 0;
+static long bt_monitor_stack[(DEFAULT_STACK_SIZE + 0x2000) / sizeof(long)];
+static void bt_start_monitor(void);
+
 static const char *bt_codec_preference[] = {
     "LDAC", "aptX-HD", "aptX", "SBC", NULL
 };
@@ -85,6 +101,127 @@ static bool bt_bluealsa_pcm_ready(const char *mac);
 static bool bt_is_connected(const char *mac);
 static bool bt_prepare_stack(void);
 static void bt_connect_device(const struct bt_device *device);
+static bool bt_connect_device_locked(const struct bt_device *device);
+
+extern char **environ;
+
+/*
+ * Run a helper program and capture its stdout.
+ *
+ * popen()/system() fork() the whole Rockbox process. It has ~55 MB of
+ * private writable memory (mostly the audio buffer), and the R1 has no swap
+ * and uses heuristic overcommit, so under memory pressure the fork is
+ * refused and the call fails. The bluetooth code then read that as "device
+ * gone". posix_spawn with POSIX_SPAWN_USEVFORK shares the address space
+ * until exec, so it never needs that commit.
+ *
+ * Returns the exit status, or -1 if the program could not be run (callers
+ * must treat that as "unknown", not as a negative answer).
+ */
+static int bt_run_capture(char *const argv[], const char *out_path,
+                          char *out, size_t out_len)
+{
+    posix_spawn_file_actions_t fa;
+    posix_spawnattr_t attr;
+    sigset_t mask, defaults;
+    int pipefd[2] = { -1, -1 };
+    size_t used = 0;
+    pid_t pid;
+    int status;
+    int rc;
+
+    if (out && out_len)
+        out[0] = '\0';
+
+    if (out && pipe(pipefd) < 0)
+        return -1;
+
+    posix_spawn_file_actions_init(&fa);
+    if (out)
+    {
+        posix_spawn_file_actions_adddup2(&fa, pipefd[1], STDOUT_FILENO);
+        posix_spawn_file_actions_addclose(&fa, pipefd[0]);
+        posix_spawn_file_actions_addclose(&fa, pipefd[1]);
+    }
+    else
+    {
+        posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO,
+                                         out_path ? out_path : "/dev/null",
+                                         O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    }
+    posix_spawn_file_actions_addopen(&fa, STDERR_FILENO,
+                                     out_path ? out_path : "/dev/null",
+                                     O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+    /* the child must not inherit Rockbox's handlers (SIGIO pump, crash
+     * screen) or its blocked mask */
+    sigemptyset(&mask);
+    sigfillset(&defaults);
+    sigdelset(&defaults, SIGKILL);
+    sigdelset(&defaults, SIGSTOP);
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setsigmask(&attr, &mask);
+    posix_spawnattr_setsigdefault(&attr, &defaults);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_USEVFORK |
+                                    POSIX_SPAWN_SETSIGMASK |
+                                    POSIX_SPAWN_SETSIGDEF);
+
+    rc = posix_spawn(&pid, argv[0], &fa, &attr, argv, environ);
+
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&fa);
+
+    if (out)
+        close(pipefd[1]);
+
+    if (rc != 0)
+    {
+        if (out)
+            close(pipefd[0]);
+        fprintf(stderr, "[bt] cannot run %s: %s\n", argv[0], strerror(rc));
+        return -1;
+    }
+
+    if (out)
+    {
+        char buf[256];
+        ssize_t n;
+
+        /* read everything so the child never blocks on a full pipe */
+        for (;;)
+        {
+            n = read(pipefd[0], buf, sizeof(buf));
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                break;
+            if (used + 1 < out_len)
+            {
+                size_t take = MIN((size_t)n, out_len - 1 - used);
+                memcpy(out + used, buf, take);
+                used += take;
+                out[used] = '\0';
+            }
+        }
+        close(pipefd[0]);
+    }
+
+    while (waitpid(pid, &status, 0) < 0)
+    {
+        if (errno != EINTR)
+            return -1;
+    }
+
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* bluealsa-cli list-pcms output; false if it could not be run */
+static bool bt_list_pcms(char *out, size_t out_len)
+{
+    char *const argv[] = { "/usr/bin/bluealsa-cli", "list-pcms", NULL };
+
+    return bt_run_capture(argv, NULL, out, out_len) == 0;
+}
 
 static const char *bt_make_bt_playback_dev(const char *mac)
 {
@@ -714,56 +851,53 @@ static bool bt_is_connected(const char *mac)
     return bt_bluealsa_pcm_ready(mac);
 }
 
-static bool bt_bluealsa_pcm_ready(const char *mac)
+/* 1: bluealsa has an A2DP sink PCM for mac, 0: it doesn't,
+ * -1: couldn't ask bluealsa (don't act on that) */
+static int bt_bluealsa_pcm_state(const char *mac)
 {
-    char line[256];
+    char list[1024];
     char mac_u[18];
-    FILE *fp;
+    char *line, *save = NULL;
 
     if (!mac || !*mac)
-        return false;
+        return 0;
+
+    if (!bt_list_pcms(list, sizeof(list)))
+        return -1;
 
     bt_mac_to_underscore(mac, mac_u, sizeof(mac_u));
-    fp = popen("bluealsa-cli list-pcms 2>/dev/null", "r");
-    if (!fp)
-        return false;
-
-    while (fgets(line, sizeof(line), fp))
+    for (line = strtok_r(list, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
     {
         if (strstr(line, mac_u) && strstr(line, "/a2dpsrc/sink"))
-        {
-            pclose(fp);
-            return true;
-        }
+            return 1;
     }
 
-    pclose(fp);
-    return false;
+    return 0;
+}
+
+static bool bt_bluealsa_pcm_ready(const char *mac)
+{
+    return bt_bluealsa_pcm_state(mac) == 1;
 }
 
 static bool bt_get_active_mac(char *mac_out, size_t mac_out_len)
 {
-    FILE *fp;
-    char line[256];
+    char list[1024];
+    char *line, *save = NULL;
 
     if (!mac_out || mac_out_len < 18)
         return false;
 
     mac_out[0] = '\0';
-    fp = popen("bluealsa-cli list-pcms 2>/dev/null", "r");
-    if (fp)
+    if (bt_list_pcms(list, sizeof(list)))
     {
-        while (fgets(line, sizeof(line), fp))
+        for (line = strtok_r(list, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
         {
             if (!strstr(line, "/a2dpsrc/sink"))
                 continue;
             if (bt_extract_mac_from_line(line, mac_out, mac_out_len))
-            {
-                pclose(fp);
                 return true;
-            }
         }
-        pclose(fp);
     }
 
     if (bt_selected_mac[0] && bt_is_connected(bt_selected_mac))
@@ -796,14 +930,10 @@ static bool bt_wait_for_bluealsa_pcm(const char *mac, int timeout_ticks)
 
 static bool bt_try_set_codec(const char *pcm_path, const char *codec)
 {
-    char cmd[256];
-    int rc;
+    char *const argv[] = { "/usr/bin/bluealsa-cli", "codec",
+                           (char *)pcm_path, (char *)codec, NULL };
 
-    snprintf(cmd, sizeof(cmd),
-             "bluealsa-cli codec '%s' %s >/tmp/rb_bt_codec.log 2>&1",
-             pcm_path, codec);
-    rc = system(cmd);
-    return (rc == 0);
+    return bt_run_capture(argv, "/tmp/rb_bt_codec.log", NULL, 0) == 0;
 }
 
 static void bt_select_best_codec(const char *mac)
@@ -836,7 +966,10 @@ static bool bt_prepare_stack(void)
     char reply[BT_SYS_REPLY_MAX];
     int i;
 
-    system("/usr/bin/bt_enable >/tmp/rb_bt_enable.log 2>&1");
+    {
+        char *const argv[] = { "/bin/sh", "/usr/bin/bt_enable", NULL };
+        bt_run_capture(argv, "/tmp/rb_bt_enable.log", NULL, 0);
+    }
 
     for (i = 0; i < 12; i++)
     {
@@ -892,7 +1025,7 @@ static void bt_show_devices(void)
     }
 }
 
-static void bt_connect_device(const struct bt_device *device)
+static bool bt_connect_device_locked(const struct bt_device *device)
 {
     const char *mac;
     char cmd[96];
@@ -902,16 +1035,13 @@ static void bt_connect_device(const struct bt_device *device)
     bool connect_reply_ok;
     bool pair_reply_ok = true;
 
-    if (!device || !device->mac[0])
-        return;
-
     mac = device->mac;
     splash(0, "Connecting...");
 
     if (!bt_prepare_stack())
     {
         splash(HZ * 2, "BT unavailable");
-        return;
+        return false;
     }
 
     if (!device->paired)
@@ -930,13 +1060,13 @@ static void bt_connect_device(const struct bt_device *device)
     if (!pair_reply_ok && !device->paired)
     {
         splash(HZ * 2, "BT pair failed");
-        return;
+        return false;
     }
 
     if (!connect_reply_ok)
     {
         splash(HZ * 2, "BT connect failed");
-        return;
+        return false;
     }
 
     bt_set_selected_mac(mac);
@@ -957,6 +1087,26 @@ static void bt_connect_device(const struct bt_device *device)
         splash(HZ, "BT connected");
     else
         splash(HZ * 2, "BT connected, no audio route");
+
+    return routed;
+}
+
+static void bt_connect_device(const struct bt_device *device)
+{
+    bool routed;
+
+    if (!device || !device->mac[0])
+        return;
+
+    bt_busy = true;
+    routed = bt_connect_device_locked(device);
+    bt_busy = false;
+
+    if (routed)
+    {
+        bt_auto_route = true;
+        bt_start_monitor();
+    }
 }
 
 static void bt_disconnect(void)
@@ -964,6 +1114,9 @@ static void bt_disconnect(void)
     char mac[18];
     char cmd[96];
     char reply[BT_SYS_REPLY_MAX];
+
+    bt_busy = true;
+    bt_auto_route = false;
 
     mac[0] = '\0';
     if (!bt_get_active_mac(mac, sizeof(mac)) && bt_selected_mac[0])
@@ -978,7 +1131,102 @@ static void bt_disconnect(void)
     bt_set_selected_mac(NULL);
     bt_active_codec[0] = '\0';
     bt_route_to_local(false);
+    bt_busy = false;
     splash(HZ, "Disconnected");
+}
+
+/*
+ * Route monitor. Runs as a Rockbox thread (cooperative with the UI and
+ * audio threads), so it can safely call the routing helpers.
+ *
+ * - Routed to bluetooth and the sink died (PCM reported lost, or bluealsa
+ *   dropped the device): pause like a headphone unplug and fall back to the
+ *   local output, so resuming never pumps a dead bluealsa PCM.
+ * - A spurious "lost" while bluealsa still has the device: reopen it.
+ * - Not routed, but the selected headphones are back: route to them again.
+ *
+ * bluealsa-cli runs synchronously on the Rockbox thread, so it is polled
+ * sparingly; the PCM lost flag is the fast path. A check that couldn't run
+ * (-1) is ignored, and "gone" needs two misses in a row unless the PCM layer
+ * already saw the route die, so one bad sample never pauses playback.
+ */
+static void bt_monitor_thread(void)
+{
+    unsigned int n = 0;
+    int misses = 0;
+
+    while (1)
+    {
+        sleep(HZ / 2);
+        n++;
+
+        if (bt_busy || !bt_selected_mac[0])
+        {
+            misses = 0;
+            continue;
+        }
+
+        if (hiby_pcm_get_bt_mac())
+        {
+            bool lost = pcm_alsa_hiby_device_lost();
+            int state;
+
+            if (!lost && misses == 0 && (n % 4) != 0)
+                continue;
+
+            state = bt_bluealsa_pcm_state(bt_selected_mac);
+            if (state < 0)
+                continue;
+
+            if (state == 1)
+            {
+                misses = 0;
+                if (lost)
+                {
+                    fprintf(stderr, "[bt] route stalled, reopening\n");
+                    bt_busy = true;
+                    bt_route_to_bluetooth(bt_selected_mac);
+                    bt_busy = false;
+                }
+                continue;
+            }
+
+            if (!lost && ++misses < 2)
+                continue;
+            misses = 0;
+
+            fprintf(stderr, "[bt] headphones gone, routing to local\n");
+            /* stop the PCM layer touching the dead sink before pausing,
+             * otherwise the pause would try to drain it */
+            pcm_alsa_hiby_mark_route_lost();
+            int status = audio_status();
+            if ((status & AUDIO_STATUS_PLAY) && !(status & AUDIO_STATUS_PAUSE))
+                audio_pause();
+            bt_busy = true;
+            bt_route_to_local(false);
+            bt_busy = false;
+        }
+        else if (bt_auto_route && (n % 4) == 0 &&
+                 bt_bluealsa_pcm_state(bt_selected_mac) == 1)
+        {
+            fprintf(stderr, "[bt] headphones back, routing to bluetooth\n");
+            bt_busy = true;
+            bt_route_to_bluetooth(bt_selected_mac);
+            bt_busy = false;
+        }
+    }
+}
+
+static void bt_start_monitor(void)
+{
+    if (bt_monitor_thread_id)
+        return;
+
+    bt_monitor_thread_id = create_thread(bt_monitor_thread, bt_monitor_stack,
+                                         sizeof(bt_monitor_stack), 0,
+                                         "bt monitor"
+                                         IF_PRIO(, PRIORITY_BACKGROUND)
+                                         IF_COP(, CPU));
 }
 
 static void bt_show_status(void)
