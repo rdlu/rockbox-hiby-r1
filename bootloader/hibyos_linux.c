@@ -227,12 +227,29 @@ static enum boot_mode inactivity_action(enum boot_mode cur_selection)
 
 static int mounted = 0;
 
+/* something is mounted on BASE_DIR: it sits on another device than its parent */
+static bool storage_is_mounted(void)
+{
+    struct stat dir, parent;
+
+    if (stat(BASE_DIR, &dir) != 0 || stat(BASE_DIR "/..", &parent) != 0)
+        return false;
+    return dir.st_dev != parent.st_dev;
+}
+
 static void mount_storage(int enable)
 {
-    if (enable && !mounted) {
-        system("/bin/mkdir -p " BASE_DIR);
-        if (system("/bin/mount /dev/mmcblk0 " BASE_DIR))
-            system("/bin/mount /dev/mmcblk0p1 " BASE_DIR);
+    if (enable) {
+        /* The OF's sys_server removes the (empty) mount points under
+         * /data/mnt while it starts, concurrently with us, so the directory
+         * can vanish between mkdir and mount. Retry until it sticks. */
+        for (int tries = 0; !storage_is_mounted() && tries < 40; tries++) {
+            if (tries)
+                sleep(HZ / 4);
+            system("/bin/mkdir -p " BASE_DIR);
+            if (system("/bin/mount /dev/mmcblk0 " BASE_DIR))
+                system("/bin/mount /dev/mmcblk0p1 " BASE_DIR);
+        }
         // XXX possibly invoke sys_serv -> "MOUNT:MOUNT:%s %s", blkdev, mntpoint
     } else if (!enable && mounted) {
         system("/bin/unmount " BASE_DIR);
@@ -711,7 +728,8 @@ int main(int argc, char **argv)
             execl("/tmp/" BOOTFILE, BOOTFILE, NULL);
 #endif
             printf("execvp failed: %s\n", strerror(errno));
-            error_screen("Cannot boot Rockbox!");
+            error_screen(storage_is_mounted() ? "Cannot boot Rockbox!"
+                                              : "Cannot boot Rockbox: SD card not mounted");
             mode = BOOT_TOOLS;
             sleep(2 * HZ);
         }
