@@ -112,6 +112,13 @@ static int make_context(struct ctx *ctx, void (*f)(void), char *sp, size_t stack
      */
     sigemptyset(&sigs);
     sigaddset(&sigs, trampoline_sig);
+#if defined(HIBY_LINUX)
+    /* The ALSA pump handler (SIGIO, SA_ONSTACK) fires every few ms. While
+     * the alternate signal stack points at the new thread's stack it would
+     * run there and clobber the context being built; hold it off until the
+     * stacks are restored below (the final sigprocmask delivers it). */
+    sigaddset(&sigs, SIGIO);
+#endif
     sigprocmask(SIG_BLOCK, &sigs, &osigs);
     sa.sa_handler = trampoline;
     sigemptyset(&sa.sa_mask);
