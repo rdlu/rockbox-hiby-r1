@@ -42,6 +42,21 @@ uintptr_t *stackend;
 /* forward-declare */
 bool os_file_exists(const char *ospath);
 
+#if defined(HIBY_LINUX)
+/* Ask BusyBox init to power off (SIGUSR2) or reboot (SIGTERM), which is all
+ * /sbin/poweroff and /sbin/reboot do. system() would have to fork the whole
+ * Rockbox process first, and that fails under memory pressure (no swap):
+ * the player then sat with the screen off forever until a hard reset cut
+ * power with the SD card still mounted. init also SIGTERMs every process on
+ * the way down; ignore it, or sig_handler shows a crash screen and reboots. */
+static void hiby_init_signal(int sig, const char *fallback)
+{
+    signal(SIGTERM, SIG_IGN);
+    if (kill(1, sig) != 0)
+        system(fallback);
+}
+#endif
+
 static void sig_handler(int sig, siginfo_t *siginfo, void *context)
 {
     /* safe guard variable - we call backtrace() only on first
@@ -95,7 +110,11 @@ void power_off(void)
     backlight_hw_off();
     button_close_device();
     sync();
+#if defined(HIBY_LINUX)
+    hiby_init_signal(SIGUSR2, "/sbin/poweroff");
+#else
     system("/sbin/poweroff");
+#endif
     while (1) {
         // Make sure we're not throttling the cpu
         usleep(1000);
@@ -125,7 +144,12 @@ void system_init(void)
 void system_reboot(void)
 {
     backlight_hw_off();
+#if defined(HIBY_LINUX)
+    sync();
+    hiby_init_signal(SIGTERM, "/sbin/reboot");
+#else
     system("/sbin/reboot");
+#endif
     while (1) {
         // Make sure we're not throttling the cpu
         usleep(1000);
