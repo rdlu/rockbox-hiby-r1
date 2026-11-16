@@ -48,12 +48,61 @@ void timer_signal(union sigval arg)
     interrupt();
 }
 
+#if defined(HIBY_LINUX)
+#include <execinfo.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+/* the OS thread that owns wfi_mtx (set in tick_start) */
+static pthread_t wfi_owner;
+static bool wfi_owner_set = false;
+#endif
+
+#if defined(HIBY_LINUX)
+int kernel_unix_foreign_sleep(unsigned seconds)
+{
+    struct timespec ts;
+
+    /* before tick_start() only the main thread runs; afterwards anything
+     * but the wfi_mtx owner is not a Rockbox thread */
+    if (!wfi_owner_set || pthread_equal(pthread_self(), wfi_owner))
+        return 0;
+
+    ts.tv_sec = seconds;
+    ts.tv_nsec = 0;
+    while (nanosleep(&ts, &ts) < 0 && errno == EINTR)
+        ;
+    return 1;
+}
+#endif
+
 /*
  * wait on the sem which the signal handler posts to save cpu time (aka sleep)
  *
  * other mechanisms could use them as well */
 void wait_for_interrupt(void)
 {
+#if defined(HIBY_LINUX)
+    /* Only the main OS thread may idle on wfi_mtx: it holds the mutex
+     * between waits. If another OS thread gets here it is running the
+     * Rockbox scheduler, which is a bug; let it nap instead of taking the
+     * mutex with it when it exits (which freezes the main thread), and log
+     * who it was. */
+    if (wfi_owner_set && !pthread_equal(pthread_self(), wfi_owner))
+    {
+        static int reports = 0;
+        if (reports < 3)
+        {
+            void *bt[32];
+            int n = backtrace(bt, 32);
+            reports++;
+            fprintf(stderr, "[kernel] wait_for_interrupt from foreign thread %ld\n",
+                    (long)syscall(SYS_gettid));
+            backtrace_symbols_fd(bt, n, 2);
+        }
+        usleep(1000);
+        return;
+    }
+#endif
     pthread_cond_wait(&wfi_cond, &wfi_mtx);
 }
 
@@ -97,6 +146,10 @@ void tick_start(unsigned int interval_in_ms)
      * care about race conditions when signaling the condition (because
      * they are not critical), but a mutex is necessary due to the API */
     pthread_mutex_lock(&wfi_mtx);
+#if defined(HIBY_LINUX)
+    wfi_owner = pthread_self();
+    wfi_owner_set = true;
+#endif
 
     if (ret != 0)
         panicf("%s(): %s\n", __func__, strerror(errno));

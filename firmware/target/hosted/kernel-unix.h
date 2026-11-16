@@ -30,4 +30,15 @@
 void wait_for_interrupt(void);
 void interrupt(void);
 
+#if defined(HIBY_LINUX)
+/* The kernel's sleep() is exported from the executable, so a shared library
+ * calling POSIX sleep(seconds) from its own thread (the vendor bluealsa PCM
+ * plugin's IO thread does) lands in the Rockbox sleep() and runs the
+ * scheduler on a foreign OS thread: corrupted thread lists, wfi_mtx left
+ * owned by a dead thread, jumps into data. Serve those callers with a real
+ * POSIX sleep instead. Returns nonzero if it handled the call. */
+int kernel_unix_foreign_sleep(unsigned seconds);
+#define SLEEP_KERNEL_HOOK(ticks) kernel_unix_foreign_sleep(ticks)
+#endif
+
 #endif /* __KERNEL_UNIX_H__ */
