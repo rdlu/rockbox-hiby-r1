@@ -12,6 +12,9 @@
 int pcm_alsa_switch_playback_device(const char *device);
 void hiby_pcm_set_bt_mac(const char *mac);
 const char *hiby_pcm_get_bt_mac(void);
+/* True once the active bluealsa route has died (sink switched off / gone). */
+bool pcm_alsa_hiby_device_lost(void);
+void pcm_alsa_hiby_mark_route_lost(void);
 
 bool hiby_pcm_is_bluealsa_device(const char *device);
 

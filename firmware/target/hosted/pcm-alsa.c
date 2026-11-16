@@ -406,9 +406,20 @@ static void pcm_pump_locked(snd_pcm_t *handle)
     if (!handle)
         return;
 
+#if defined(HIBY_LINUX)
+    /* never feed a dead bluetooth route; see hiby_pcm_mark_lost() */
+    if (hiby_pcm_dev_lost)
+        return;
+#endif
+
     snd_pcm_state_t state = snd_pcm_state(handle);
 
 #if defined(HIBY_LINUX)
+    if (state == SND_PCM_STATE_DISCONNECTED)
+    {
+        hiby_pcm_mark_lost("disconnected", 0);
+        return;
+    }
     if (state == SND_PCM_STATE_OPEN || !hiby_pcm_params_ready())
         return;
 #endif
@@ -417,9 +428,19 @@ static void pcm_pump_locked(snd_pcm_t *handle)
     {
         xruns++;
         logf("initial underrun!");
+#if defined(HIBY_LINUX)
+        if (hiby_pcm_xrun_storm())
+        {
+            hiby_pcm_mark_lost("xrun storm", -EPIPE);
+            goto abort;
+        }
+#endif
         err = snd_pcm_recover(handle, -EPIPE, 0);
         if (err < 0) {
             logf("XRUN Recovery error: %s", snd_strerror(err));
+#if defined(HIBY_LINUX)
+            hiby_pcm_mark_lost("recover", err);
+#endif
             goto abort;
         }
     }
@@ -447,9 +468,19 @@ static void pcm_pump_locked(snd_pcm_t *handle)
                 {
                     logf("mid underrun!");
                     xruns++;
+#if defined(HIBY_LINUX)
+                    if (hiby_pcm_xrun_storm())
+                    {
+                        hiby_pcm_mark_lost("xrun storm", err);
+                        goto abort;
+                    }
+#endif
                     err = snd_pcm_recover(handle, -EPIPE, 0);
                     if (err < 0) {
                        logf("XRUN Recovery error: %s", snd_strerror(err));
+#if defined(HIBY_LINUX)
+                       hiby_pcm_mark_lost("recover", err);
+#endif
                        goto abort;
                     }
                     goto retry;
@@ -457,6 +488,10 @@ static void pcm_pump_locked(snd_pcm_t *handle)
                 else if (err != period_size)
                 {
                     logf("Write error: written %i expected %li", err, period_size);
+#if defined(HIBY_LINUX)
+                    if (err < 0 && err != -EAGAIN)
+                        hiby_pcm_mark_lost("write", err);
+#endif
                     break;
                 }
             }
@@ -539,8 +574,14 @@ static void close_hwdev(void)
     if (handle) {
 #if defined(HIBY_LINUX)
         hiby_pcm_stop_poll_thread();
-#endif
+        /* never drain a bluetooth route on close: the sink may be gone */
+        if (hiby_pcm_bt_active())
+            snd_pcm_drop(handle);
+        else
+            hiby_pcm_stop_stream(handle);
+#else
         snd_pcm_drain(handle);
+#endif
 #ifdef AUDIOHW_MUTE_ON_STOP
         audiohw_mute(true);
 #endif
@@ -549,8 +590,11 @@ static void close_hwdev(void)
             snd_async_del_handler(ahandler);
             ahandler = NULL;
         }
-#endif
         snd_pcm_close(handle);
+#else
+        if (!hiby_pcm_close_async(handle))
+            snd_pcm_close(handle);
+#endif
 
         handle = NULL;
     }
@@ -597,10 +641,25 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
 
     if ((err = snd_pcm_open(&handle, device, mode, 0)) < 0)
     {
+#if defined(HIBY_LINUX)
+        /* a bluetooth sink can vanish between the route check and the open;
+         * fall back to the local output instead of panicking */
+        if (hiby_pcm_is_bluealsa_device(device) &&
+            mode == SND_PCM_STREAM_PLAYBACK)
+        {
+            fprintf(stderr, "[pcm-alsa] cannot open %s (%s), using %s\n",
+                    device, snd_strerror(err), DEFAULT_PLAYBACK_DEVICE);
+            device = DEFAULT_PLAYBACK_DEVICE;
+            playback_dev = device;
+            err = snd_pcm_open(&handle, device, mode, 0);
+        }
+        if (err < 0)
+#endif
         panicf("%s(): Cannot open device %s: %s", __func__, device, snd_strerror(err));
     }
     last_sample_rate = 0;
 #if defined(HIBY_LINUX)
+    hiby_pcm_reset_lost();
     hiby_pcm_start_poll_thread();
 #else
     pthread_mutexattr_t attr;
@@ -661,12 +720,20 @@ static void sink_dma_init(void)
 
 static void sink_lock(void)
 {
+#if defined(HIBY_LINUX)
+    hiby_pcm_lock();
+#else
     pthread_mutex_lock(&pcm_mtx);
+#endif
 }
 
 static void sink_unlock(void)
 {
+#if defined(HIBY_LINUX)
+    hiby_pcm_unlock();
+#else
     pthread_mutex_unlock(&pcm_mtx);
+#endif
 }
 
 static void sink_set_freq_nolock(uint16_t freq)
@@ -706,7 +773,11 @@ static void sink_dma_stop(void)
 {
     logf("PCM DMA stop (%d)", snd_pcm_state(handle));
 
+#if defined(HIBY_LINUX)
+    int err = hiby_pcm_stop_stream(handle);
+#else
     int err = snd_pcm_drain(handle);
+#endif
     if (err < 0)
         if (err < 0)
             logf("Drain failed: %s", snd_strerror(err));
@@ -728,6 +799,12 @@ static void sink_dma_start(const void *addr, size_t size)
 
     while (1)
     {
+#if defined(HIBY_LINUX)
+        /* resuming onto a dead bluetooth route: don't pump it; the BT
+         * monitor reroutes to the local output and restarts playback */
+        if (hiby_pcm_dev_lost)
+            return;
+#endif
         snd_pcm_state_t state = snd_pcm_state(handle);
         logf("PCM State %d", state);
 
@@ -738,12 +815,29 @@ static void sink_dma_start(const void *addr, size_t size)
                 audiohw_mute(false);
 #endif
                 return;
+#if defined(HIBY_LINUX)
+            case SND_PCM_STATE_DISCONNECTED:
+                hiby_pcm_mark_lost("disconnected", 0);
+                return;
+#endif
             case SND_PCM_STATE_XRUN:
             {
                 logf("Trying to recover from underrun");
+#if defined(HIBY_LINUX)
+                if (hiby_pcm_xrun_storm())
+                {
+                    hiby_pcm_mark_lost("xrun storm", -EPIPE);
+                    return;
+                }
+#endif
                 int err = snd_pcm_recover(handle, -EPIPE, 0);
                 if (err < 0)
+                {
                     logf("Recovery failed: %s", snd_strerror(err));
+#if defined(HIBY_LINUX)
+                    hiby_pcm_mark_lost("recover", err);
+#endif
+                }
                 continue;
             }
             case SND_PCM_STATE_SETUP:
@@ -780,9 +874,19 @@ static void sink_dma_start(const void *addr, size_t size)
                         if (err < 0 && err != period_size && err != -EAGAIN)
                         {
                             logf("Write error: written %i expected %li", err, period_size);
+#if defined(HIBY_LINUX)
+                            hiby_pcm_mark_lost("write", err);
+#endif
                             break;
                         }
                     }
+#if defined(HIBY_LINUX)
+                    else
+                    {
+                        /* no data yet: avail won't shrink, so don't spin */
+                        break;
+                    }
+#endif
                 }
 #endif
                 err = snd_pcm_start(handle);
