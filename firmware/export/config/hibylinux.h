@@ -93,6 +93,9 @@
 /* Define this if you have a software controlled poweroff */
 #define HAVE_SW_POWEROFF
 
+/* Linux powers off fine with a charger or USB connected (the OF allows it) */
+#define HAVE_POWEROFF_WHILE_CHARGING
+
 /* Supports attaching to external USB drive */
 #define CONFIG_STORAGE (STORAGE_HOSTFS|STORAGE_USB)
 #define HOSTFS_VOL_DEC "microSD"
