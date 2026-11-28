@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
@@ -33,13 +33,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential texinfo automake autoconf libtool flex bison \
-            gawk python3 perl zip unzip wget xz-utils bzip2
+            build-essential texinfo automake autoconf libtool libtool-bin patch flex bison \
+            gawk python3 perl zip unzip wget xz-utils bzip2 \
+            libgmp-dev libmpfr-dev libmpc-dev
 
       - name: Set toolchain location
         run: echo "RB_TOOLCHAIN=$HOME/rockbox-toolchain" >> "$GITHUB_ENV"
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@v5
         with:
           install: false
 
@@ -48,7 +49,7 @@ jobs:
 
       - name: Restore toolchain cache
         id: toolchain
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.RB_TOOLCHAIN }}
           key: toolchain-mipsel-${{ runner.os }}-${{ hashFiles('tools/rockboxdev.sh', 'tools/toolchain-patches/**') }}
@@ -56,6 +57,14 @@ jobs:
       - name: Build toolchain (cache miss only, ~30 min)
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: mise run toolchain
+
+      # Save right away, so a later failing step doesn't throw the toolchain away
+      - name: Save toolchain cache
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.RB_TOOLCHAIN }}
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
 
       - name: Build Rockbox
         run: mise run zip
@@ -70,7 +79,7 @@ jobs:
           (cd out && sha256sum rockbox.zip bootloader.r1 > SHA256SUMS)
           cat out/SHA256SUMS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hibyr1-rockbox
           path: out/
