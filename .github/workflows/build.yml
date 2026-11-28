@@ -1,0 +1,77 @@
+name: Build
+
+on:
+  push:
+    branches: [r1-bt]
+  pull_request:
+    branches: [r1-bt]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential texinfo automake autoconf libtool flex bison \
+            gawk python3 perl zip unzip wget xz-utils bzip2
+
+      - name: Set toolchain location
+        run: echo "RB_TOOLCHAIN=$HOME/rockbox-toolchain" >> "$GITHUB_ENV"
+
+      - uses: jdx/mise-action@v2
+        with:
+          install: false
+
+      - name: Trust mise.toml
+        run: mise trust --yes mise.toml
+
+      - name: Restore toolchain cache
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.RB_TOOLCHAIN }}
+          key: toolchain-mipsel-${{ runner.os }}-${{ hashFiles('tools/rockboxdev.sh', 'tools/toolchain-patches/**') }}
+
+      - name: Build toolchain (cache miss only, ~30 min)
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: mise run toolchain
+
+      - name: Build Rockbox
+        run: mise run zip
+
+      - name: Build bootloader
+        run: mise run bootloader
+
+      - name: Collect build output
+        run: |
+          mkdir -p out
+          cp build-r1/rockbox.zip build-r1-boot/bootloader.r1 out/
+          (cd out && sha256sum rockbox.zip bootloader.r1 > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hibyr1-rockbox
+          path: out/
+          retention-days: 14

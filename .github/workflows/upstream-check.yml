@@ -1,0 +1,100 @@
+name: Upstream check
+
+# Weekly: rebase a scratch copy of r1-bt onto Rockbox master and build it.
+# Opens (or updates) an issue when that fails. Never pushes anything.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_TITLE: 'Upstream check: r1-bt no longer rebases or builds on Rockbox master'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: r1-bt
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Rebase onto Rockbox master
+        id: rebase
+        run: |
+          git config user.name 'upstream-check'
+          git config user.email 'upstream-check@users.noreply.github.com'
+          git remote add upstream https://github.com/Rockbox/rockbox.git
+          git fetch --filter=blob:none upstream master
+          echo "upstream=$(git rev-parse --short upstream/master)" >> "$GITHUB_OUTPUT"
+          if ! git rebase upstream/master > rebase.log 2>&1; then
+            git status --short | grep -E '^(UU|AA|DU|UD)' >> rebase.log || true
+            git rebase --abort
+            echo "failed=rebase" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install build dependencies
+        if: steps.rebase.outputs.failed == ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential texinfo automake autoconf libtool flex bison \
+            gawk python3 perl zip unzip wget xz-utils bzip2
+
+      - name: Set toolchain location
+        run: echo "RB_TOOLCHAIN=$HOME/rockbox-toolchain" >> "$GITHUB_ENV"
+
+      - uses: jdx/mise-action@v2
+        if: steps.rebase.outputs.failed == ''
+        with:
+          install: false
+
+      - name: Restore toolchain cache
+        if: steps.rebase.outputs.failed == ''
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.RB_TOOLCHAIN }}
+          key: toolchain-mipsel-${{ runner.os }}-${{ hashFiles('tools/rockboxdev.sh', 'tools/toolchain-patches/**') }}
+
+      - name: Build
+        id: build
+        if: steps.rebase.outputs.failed == ''
+        run: |
+          mise trust --yes mise.toml
+          if [ "${{ steps.toolchain.outputs.cache-hit }}" != 'true' ]; then
+            mise run toolchain
+          fi
+          if ! { mise run zip && mise run bootloader; } > build.log 2>&1; then
+            echo "failed=build" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report
+        if: steps.rebase.outputs.failed != '' || steps.build.outputs.failed != ''
+        run: |
+          what="${{ steps.rebase.outputs.failed }}${{ steps.build.outputs.failed }}"
+          log=rebase.log; [ "$what" = build ] && log=build.log
+          {
+            echo "The weekly check against Rockbox master \`${{ steps.rebase.outputs.upstream }}\` failed at the **$what** step."
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo '```'
+            tail -n 40 "$log"
+            echo '```'
+          } > body.md
+          num=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file body.md
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file body.md
+          fi
+          exit 1
