@@ -1,14 +1,63 @@
-# Rockbox HiBy R1 (r1-custom) build tooling
-# Toolchain: ~/Projects/rockbox-toolchain (tools/rockboxdev.sh --target=y)
-# Card layout comes from `make zip` — do NOT use `make install` (app layout).
+# Build helper for the HiBy R1 Rockbox port (Bluetooth branch).
+#
+# Needs mise (https://mise.jdx.dev). List the tasks with `mise tasks`.
+#
+# First time:
+#   mise run toolchain     # builds the mipsel cross toolchain (slow, ~30 min)
+#   mise run build         # builds Rockbox into build-r1/
+#
+# Getting it onto the player:
+#   mise run deploy        # copies .rockbox/ to the SD card (keeps settings)
+#   UPT=~/r1.upt mise run firmware
+#                          # patches a stock HiBy r1.upt with our bootloader
+#                          # into dist/; flash it like an official update
+#
+# Put machine-specific settings in mise.local.toml (gitignored) or the
+# environment, e.g.:
+#   [env]
+#   SDCARD = "/run/media/me/R1CARD"
+#   VOICE_LANGS = "english,deutsch"
+#
+# The SD card layout comes from `make zip`. Don't use `make install`,
+# which produces the application layout.
 
 [env]
-_.path = ["{{env.HOME}}/Projects/rockbox-toolchain/bin"]
-SDCARD = "/run/media/rdlu/MUSIC"
-VOICE_LANGS = "english-us,portugues-brasileiro"
+# Where the cross toolchain lives (default: next to this checkout)
+RB_TOOLCHAIN = "{{ get_env(name='RB_TOOLCHAIN', default=config_root ~ '/../rockbox-toolchain') }}"
+_.path = ["{{ env.RB_TOOLCHAIN }}/bin"]
+# Mount point of the player's SD card in a card reader or USB mass storage
+SDCARD = "{{ get_env(name='SDCARD', default='') }}"
+# Comma-separated Rockbox language names (see apps/lang/*.lang)
+VOICE_LANGS = "{{ get_env(name='VOICE_LANGS', default='english') }}"
+
+# ---------------------------------------------------------------- toolchain
+
+[tasks.toolchain]
+description = "Build the mipsel cross toolchain into $RB_TOOLCHAIN"
+run = """
+if command -v mipsel-rockbox-linux-gnu-gcc >/dev/null; then
+  echo "Toolchain already in PATH: $(command -v mipsel-rockbox-linux-gnu-gcc)"
+  exit 0
+fi
+mkdir -p "$RB_TOOLCHAIN"
+tools/rockboxdev.sh --target=y --prefix="$RB_TOOLCHAIN"
+"""
+
+[tasks.check-toolchain]
+hide = true
+run = """
+command -v mipsel-rockbox-linux-gnu-gcc >/dev/null || {
+  echo "mipsel toolchain not found in $RB_TOOLCHAIN/bin."
+  echo "Run 'mise run toolchain' or set RB_TOOLCHAIN to an existing one."
+  exit 1
+}
+"""
+
+# ------------------------------------------------------------------ rockbox
 
 [tasks.configure]
-description = "Configure the main hibyr1 build (build-r1/)"
+description = "Configure the Rockbox build (build-r1/)"
+depends = ["check-toolchain"]
 run = """
 mkdir -p build-r1
 cd build-r1 && ../tools/configure --target=hibyr1 --type=N
@@ -16,35 +65,64 @@ cd build-r1 && ../tools/configure --target=hibyr1 --type=N
 
 [tasks.build]
 description = "Compile Rockbox (configures first if needed)"
+depends = ["check-toolchain"]
 run = """
 [ -f build-r1/Makefile ] || mise run configure
 make -C build-r1 -j$(nproc)
 """
 
 [tasks.zip]
-description = "Package build-r1/rockbox.zip (.rockbox tree)"
+description = "Package build-r1/rockbox.zip (the .rockbox tree)"
 depends = ["build"]
 run = "make -C build-r1 zip"
 
-[tasks.deploy]
-description = "Build + install onto the SD card (preserves config/themes/keyremap)"
-depends = ["zip"]
+# --------------------------------------------------------------- bootloader
+
+[tasks.configure-bootloader]
+description = "Configure the bootloader build (build-r1-boot/)"
+depends = ["check-toolchain"]
 run = """
-mountpoint -q "$SDCARD" || { echo "SD card not mounted at $SDCARD"; exit 1; }
-stage=$(mktemp -d)
-unzip -q build-r1/rockbox.zip -d "$stage"
-rsync -rt --modify-window=2 "$stage/.rockbox/" "$SDCARD/.rockbox/"
-rm -rf "$stage"
-sync
-grep Version "$SDCARD/.rockbox/rockbox-info.txt"
-echo "Deployed. Safe to unmount."
+mkdir -p build-r1-boot
+cd build-r1-boot && ../tools/configure --target=hibyr1 --type=B
 """
+
+[tasks.bootloader]
+description = "Build build-r1-boot/bootloader.r1"
+depends = ["check-toolchain"]
+run = """
+[ -f build-r1-boot/Makefile ] || mise run configure-bootloader
+make -C build-r1-boot -j$(nproc)
+ls -l build-r1-boot/bootloader.r1
+"""
+
+[tasks.firmware]
+description = "Patch a stock HiBy r1.upt (UPT=path) with our bootloader into dist/"
+depends = ["bootloader"]
+run = """
+[ -n "${UPT:-}" ] && [ -f "$UPT" ] || {
+  echo "Set UPT to a stock HiBy R1 update file, e.g. UPT=~/r1.upt mise run firmware"
+  echo "(needs 7z, unsquashfs/mksquashfs and genisoimage)"
+  exit 1
+}
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$UPT" "$work/r1.upt"
+cp build-r1-boot/bootloader.r1 "$work/"
+(cd "$work" && "$root/tools/r1_patcher/r1_patcher.sh" r1.upt bootloader.r1)
+mkdir -p dist
+out="dist/$(basename "${UPT%.*}")_rb.upt"
+mv "$work/r1_rb.upt" "$out"
+echo "Patched firmware: $out"
+"""
+
+# -------------------------------------------------------------------- voice
 
 [tasks.configure-voice]
 description = "Configure the voice build (build-voice/, espeak-ng, $VOICE_LANGS)"
 run = """
 mkdir -p build-voice
-cd build-voice && ../tools/configure --target=hibyr1 --type=AV --tts=e --language=$VOICE_LANGS
+cd build-voice && ../tools/configure --target=hibyr1 --type=AV --tts=e --language="$VOICE_LANGS"
 """
 
 [tasks.voices]
@@ -52,47 +130,77 @@ description = "Build voice files for $VOICE_LANGS"
 run = """
 [ -f build-voice/Makefile ] || mise run configure-voice
 make -C build-voice voice -j$(nproc)
-ls -la build-voice/*.voice
+ls -l build-voice/*.voice
+"""
+
+# --------------------------------------------------------------- sd card
+
+[tasks.check-sdcard]
+hide = true
+run = """
+[ -n "$SDCARD" ] || { echo "Set SDCARD to the card's mount point (env or mise.local.toml)"; exit 1; }
+mountpoint -q "$SDCARD" || { echo "SD card not mounted at $SDCARD"; exit 1; }
+"""
+
+[tasks.deploy]
+description = "Build and install onto the SD card (keeps config, themes, keyremaps)"
+depends = ["zip", "check-sdcard"]
+run = """
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+unzip -q build-r1/rockbox.zip -d "$stage"
+rsync -rt --modify-window=2 "$stage/.rockbox/" "$SDCARD/.rockbox/"
+sync
+grep Version "$SDCARD/.rockbox/rockbox-info.txt"
+echo "Deployed. Run 'mise run unmount' before pulling the card."
 """
 
 [tasks.deploy-voices]
 description = "Copy built .voice files onto the SD card"
-depends = ["voices"]
+depends = ["voices", "check-sdcard"]
 run = """
-mountpoint -q "$SDCARD" || { echo "SD card not mounted at $SDCARD"; exit 1; }
 cp -v build-voice/*.voice "$SDCARD/.rockbox/langs/"
 sync
-"""
-
-[tasks.update-src]
-description = "Fetch upstream master and rebase r1-custom onto it"
-run = """
-git fetch origin master
-git rebase origin/master
-git log --oneline -3
-"""
-
-[tasks.full]
-description = "Update sources, rebuild everything, deploy build + voices"
-run = """
-mise run update-src
-mise run deploy
-mise run deploy-voices
 """
 
 [tasks.unmount]
 description = "Flush writes and unmount the SD card"
 run = """
-mountpoint -q "$SDCARD" || { echo "Nothing mounted at $SDCARD"; exit 0; }
+[ -n "$SDCARD" ] && mountpoint -q "$SDCARD" || { echo "Nothing mounted at ${SDCARD:-<unset>}"; exit 0; }
 dev=$(findmnt -n -o SOURCE "$SDCARD")
 echo "Flushing writes …"
 sync
 udisksctl unmount -b "$dev"
 """
 
+# ----------------------------------------------------------------- upkeep
+
+[tasks.update-src]
+description = "Fetch upstream Rockbox master and rebase this branch onto it"
+run = """
+remote=$(git remote -v | awk '/[Rr]ockbox\\/rockbox(\\.git)? \\(fetch\\)/ {print $1; exit}')
+[ -n "$remote" ] || {
+  echo "No remote points at Rockbox/rockbox. Add one with:"
+  echo "  git remote add upstream https://github.com/Rockbox/rockbox.git"
+  exit 1
+}
+git fetch "$remote" master
+git rebase "$remote/master"
+git log --oneline -3
+"""
+
+[tasks.full]
+description = "Update sources, rebuild, deploy build and voices"
+run = """
+mise run update-src
+mise run deploy
+mise run deploy-voices
+"""
+
 [tasks.clean]
 description = "Remove build output (keeps configure state)"
 run = """
-[ -f build-r1/Makefile ] && make -C build-r1 clean || true
-[ -f build-voice/Makefile ] && make -C build-voice clean || true
+for d in build-r1 build-r1-boot build-voice; do
+  [ -f $d/Makefile ] && make -C $d clean || true
+done
 """

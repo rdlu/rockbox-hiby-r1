@@ -340,3 +340,7 @@ __pycache__
 # /utils/jztool/
 /utils/jztool/build*
 /utils/jztool/jztool.*
+
+# local build helper settings and patched firmware output
+/mise.local.toml
+/dist
