@@ -41,7 +41,8 @@ this build to the Rockbox project; open an
 
 | | |
 |---|---|
-| Stock firmware tested | V1.6 and V2.0 (Broadcom Bluetooth hardware) |
+| Stock firmware tested | V2.0 (Broadcom Bluetooth hardware) |
+| Stock firmware V1.6 | untested |
 | Newer R1 units with AIC8800 Bluetooth | untested |
 
 ## Installing
