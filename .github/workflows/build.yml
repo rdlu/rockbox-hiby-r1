@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential texinfo automake autoconf libtool libtool-bin patch flex bison \
             gawk python3 perl zip unzip wget xz-utils bzip2 \
-            libgmp-dev libmpfr-dev libmpc-dev
+            libgmp-dev libmpfr-dev libmpc-dev gettext autopoint gtk-doc-tools pkg-config
 
       - name: Set toolchain location
         run: echo "RB_TOOLCHAIN=$HOME/rockbox-toolchain" >> "$GITHUB_ENV"
@@ -57,6 +57,12 @@ jobs:
       - name: Build toolchain (cache miss only, ~30 min)
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: mise run toolchain
+
+      - name: Show toolchain build log
+        if: failure() && steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          log=$(find /tmp/rbdev-build -name 'build-*.log' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
+          [ -n "$log" ] && { echo "== $log"; tail -n 80 "$log"; }
 
       # Save right away, so a later failing step doesn't throw the toolchain away
       - name: Save toolchain cache
