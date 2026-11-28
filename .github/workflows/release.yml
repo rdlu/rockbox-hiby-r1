@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags: ['r1-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.ref }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hibyr1-rockbox
+          path: out
+
+      - name: Write release notes header
+        run: |
+          cat > notes.md <<'EOF'
+          **Tested on stock firmware:** _fill in (V1.6 / V2.0)_
+
+          ### Install
+          1. Unzip `rockbox.zip` to the root of the player's SD card (it creates `.rockbox/`).
+          2. Patch your own stock `r1.upt` with `bootloader.r1`, using `mise run firmware` or
+             `tools/r1_patcher/r1_patcher.sh r1.upt bootloader.r1`, and flash the result
+             like an official HiBy update. See the README.
+
+          Check the download against `SHA256SUMS`.
+
+          Bluetooth support builds on [hiby-r1-rockbox-bt](https://github.com/bidhata/hiby-r1-rockbox-bt)
+          by Krish Paul.
+
+          EOF
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --draft --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md --generate-notes
