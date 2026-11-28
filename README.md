@@ -1,0 +1,120 @@
+# Rockbox for the HiBy R1, with Bluetooth
+
+This is a fork of [Rockbox](https://www.rockbox.org) for the **HiBy R1**.
+It adds Bluetooth headphone support and a set of R1 fixes on top of
+upstream Rockbox's hosted HiBy port.
+
+It is unofficial and experimental. Please don't report problems with
+this build to the Rockbox project; open an
+[issue here](../../issues) instead.
+
+## What it adds
+
+**Bluetooth audio**
+- A **Bluetooth** entry in the main menu, where you can scan for, pair,
+  connect and disconnect headphones. It also shows the codec in use.
+- Playback goes through the stock firmware's BlueALSA (A2DP). The codec
+  is negotiated by HiBy's Bluetooth stack.
+- Rockbox's volume control drives the headphones' volume (AVRCP absolute
+  volume).
+- If the headphones turn off or go out of range, playback pauses like a
+  headphone unplug and falls back to the local output. When they come
+  back, audio is routed to them again.
+- The last connected headphones are reconnected at boot. Disconnecting
+  from the menu forgets them.
+
+**R1 fixes**
+- The power button powers off reliably, including while charging, so
+  the SD card isn't left corrupted.
+- The bootloader no longer fails with "Cannot boot Rockbox!" on V2.0
+  firmware when it races the stock firmware mounting the SD card.
+- Fixes for crashes and freezes caused by HiBy's Bluetooth libraries
+  running on threads Rockbox doesn't own.
+
+**General**
+- The database can show per-track tags such as year in album and artist
+  lists, e.g. `%04d - %s` year/album formats in tagnavi.
+- Smartphone-style key lock: while locked, the backlight timeout is
+  short, and with the screen off the first press only wakes it.
+
+## Status
+
+| | |
+|---|---|
+| Stock firmware tested | V1.6 and V2.0 (Broadcom Bluetooth hardware) |
+| Newer R1 units with AIC8800 Bluetooth | untested |
+
+## Installing
+
+Each [release](../../releases) contains:
+
+- `rockbox.zip`: the `.rockbox` folder for the SD card
+- `bootloader.r1`: the bootloader that starts Rockbox from the stock firmware
+- `SHA256SUMS`
+
+Releases don't include a patched HiBy firmware, because that would mean
+redistributing HiBy's software. You patch your own copy:
+
+1. Unzip `rockbox.zip` to the root of the SD card. If you already have
+   Rockbox installed, copying over it keeps your settings and themes.
+2. Get the stock `r1.upt` for your firmware version, e.g. from HiBy's
+   site, or from the SD card root after an on-device update.
+3. Patch it with the bootloader. On Linux or macOS, with `7z`,
+   `squashfs-tools` and `genisoimage` (`cdrtools` on macOS) installed:
+   ```sh
+   tools/r1_patcher/r1_patcher.sh r1.upt bootloader.r1   # writes r1_rb.upt
+   ```
+4. Rename the result to `r1.upt`, put it in the SD card root, and run the
+   firmware update from the player's settings.
+
+To go back to stock, flash the unpatched `r1.upt` the same way.
+
+## Building
+
+You need Linux (or macOS for the firmware patch step),
+[mise](https://mise.jdx.dev), and the usual toolchain build dependencies:
+gcc/g++, make, texinfo, automake, autoconf, libtool, flex, bison and perl.
+
+```sh
+mise run toolchain        # once: builds the mipsel cross toolchain (~30 min)
+mise run zip              # build-r1/rockbox.zip
+mise run bootloader       # build-r1-boot/bootloader.r1
+UPT=~/r1.upt mise run firmware   # patched update file in dist/
+```
+
+`mise tasks` lists everything else, including deploying straight to a
+mounted SD card and building voice files. Machine-specific settings
+(`SDCARD`, `VOICE_LANGS`, `RB_TOOLCHAIN`) go in the environment or a
+`mise.local.toml` (gitignored). See the top of `mise.toml`.
+
+Without mise, follow `docs/README`, using `--target=hibyr1` (and
+`--type=B` for the bootloader).
+
+## Reporting problems
+
+Open an issue with:
+
+- the release or commit you're running
+- the stock firmware version (V1.6 or V2.0)
+- your headphone model, for Bluetooth problems
+- what you did, what happened, and what you expected
+
+## Credits
+
+- **[Rockbox](https://www.rockbox.org)** and its contributors, for the
+  firmware and the hosted HiBy port this builds on. See `docs/CREDITS`.
+- **Krish Paul** ([@bidhata](https://github.com/bidhata)) wrote the
+  original Bluetooth support in
+  [hiby-r1-rockbox-bt](https://github.com/bidhata/hiby-r1-rockbox-bt):
+  the Bluetooth controller and menu, the BlueALSA PCM backend and the
+  absolute volume support. This fork imports that work and builds on it.
+- **Rodrigo Dlugokenski**: route monitoring and reconnecting, Bluetooth
+  stability fixes, and the R1 fixes listed above.
+
+## License
+
+Rockbox is licensed under the GNU General Public License, version 2 or
+later. See `docs/COPYING`. The Bluetooth sources from
+hiby-r1-rockbox-bt are MIT-licensed upstream and carry the Rockbox
+GPLv2+ header; they're distributed here under GPLv2+ with the rest of
+the code.
