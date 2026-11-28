@@ -1,8 +1,27 @@
 /***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * Copyright (C) 2026 Krish Paul
+ * Copyright (C) 2026 Rodrigo Dlugokenski
+ *
  * HiBy-specific hooks for the shared hosted ALSA backend.
  *
  * This header is included directly by pcm-alsa.c so the poll-thread
  * scheduler can reuse the shared pump logic without forking the backend.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
  ****************************************************************************/
 
 #ifndef PCM_ALSA_HIBY_HOOKS_H

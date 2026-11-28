@@ -3,10 +3,11 @@
  *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
  *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
  *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
- *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/_ \ \
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
  *                     \/            \/     \/    \/            \/
  *
- * Copyright (C) 2026
+ * Copyright (C) 2026 Krish Paul
+ * Copyright (C) 2026 Rodrigo Dlugokenski
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
