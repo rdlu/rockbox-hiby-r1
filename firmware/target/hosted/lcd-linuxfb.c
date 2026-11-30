@@ -48,8 +48,23 @@ int doublebuf;
 #define fb_plane 0
 #endif
 
+#ifdef BACKLIGHT_HIBY
+extern bool backlight_hw_defer_pan(void);
+
+/* Pan from the backlight worker once a deferred blank write is done */
+void lcd_linuxfb_pan(void)
+{
+    if (fd >= 0)
+        ioctl(fd, FBIOPAN_DISPLAY, &vinfo);
+}
+#endif
+
 static void redraw(void)
 {
+#ifdef BACKLIGHT_HIBY
+    if (backlight_hw_defer_pan())
+        return;
+#endif
 #ifdef FB_DOUBLEBUF
     if (doublebuf) {
         vinfo.yoffset = fb_plane * LCD_HEIGHT;
