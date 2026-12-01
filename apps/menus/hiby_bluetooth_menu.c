@@ -26,6 +26,6 @@
 #include "hiby_bluetooth.h"
 
 MENUITEM_FUNCTION(hiby_bluetooth_root_item, 0, "Bluetooth",
-                  hiby_bluetooth_menu, NULL, Icon_Submenu);
+                  hiby_bluetooth_menu, NULL, Icon_Radio_screen);
 
 #endif /* HIBY_LINUX */
