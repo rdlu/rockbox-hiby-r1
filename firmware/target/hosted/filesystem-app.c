@@ -110,11 +110,21 @@ void cleanup_rbhome(void)
 }
 void startup_rbhome(void)
 {
+    static bool atexit_registered = false;
+
+    /* Called again after every USB session; drop the previous descriptor
+     * first so they don't pile up (and keep the home volume busy). */
+    if (rbhome_fildes >= 0)
+        cleanup_rbhome();
+
     /* if this fails then alternate volumes will not work, but this function
        cannot return that fact */
     rbhome_fildes = os_opendirfd(rbhome);
-    if (rbhome_fildes >= 0)
+    if (rbhome_fildes >= 0 && !atexit_registered)
+    {
         atexit(cleanup_rbhome);
+        atexit_registered = true;
+    }
 }
 
 #endif /* HAVE_MULTIDRIVE */
