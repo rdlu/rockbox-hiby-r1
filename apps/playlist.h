@@ -117,6 +117,7 @@ struct playlist_insert_context {
 /* Exported functions only for current playlist. */
 void playlist_init(void) INIT_ATTR;
 void playlist_shutdown(void);
+void playlist_close_files(void);
 int playlist_create(const char *dir, const char *file);
 int playlist_resume(void);
 int playlist_shuffle(int random_seed, int start_index);
