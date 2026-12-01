@@ -24,6 +24,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <string.h>
 #include <unistd.h>
 #include "config.h"
@@ -48,6 +49,10 @@
 #include "logf.h"
 #include <stdio.h>
 
+/* dir.h maps mkdir() to Rockbox's path-translating app_mkdir(); configfs
+ * needs the plain syscall. */
+#undef mkdir
+
 /* Configfs root of the gadget created by usb_init_device() */
 #define USB_GADGET_PATH   "/sys/kernel/config/usb_gadget/adb_demo"
 
@@ -55,6 +60,7 @@ static int _usb_mode = -1;
 static bool _usb_init = false;
 static bool is_adb_running = false;
 static int _usb_audio = 0;   /* usb_audio setting: 0 never .. 3 while mass-storage */
+static bool msc_with_dac = false; /* uac_sa composed into the storage config */
 
 void enable_adb(void);
 void enable_mass_storage(void);
@@ -108,13 +114,20 @@ static bool dac_should_run(void)
  *
  * In adb mode the DAC rides alongside adb as a composite function, so we
  * rebuild the adb gadget (enable_adb() composes uac_sa when dac_should_run()).
- * In charge/mass-storage mode the DAC is a standalone self-bound gadget. */
+ * In mass-storage mode it rides alongside storage, composed when the host
+ * connects (usb_enable()), like upstream's usb_configure_drivers(). In charge
+ * mode the DAC is a standalone self-bound gadget. */
 static void apply_usb_audio(void)
 {
     if (_usb_mode == USB_MODE_ADB) {
         enable_adb();
         return;
     }
+
+    /* Nothing to do until the host connects; usb_enable() composes it. The
+     * setting can't change while connected (the USB screen is modal). */
+    if (_usb_mode == USB_MODE_MASS_STORAGE)
+        return;
 
     bool want = dac_should_run();
     bool active = usb_audio_get_active();
@@ -141,27 +154,57 @@ void usb_set_audio(int value)
     apply_usb_audio();
 }
 
-/* Compose uac_sa into the adb config, linked FIRST so the audio interfaces
- * are 0-1 (the vendor uac_sa function hard-codes them), with the DAC VID/PID
- * + IAD descriptor. Returns true if it composed the DAC. Skipped before
- * audio_init() (no PCM mixer yet); re-applied once it is up. */
-static bool adb_compose_dac(void)
+/* Build the uac_sa function and link it into c.1 with the DAC VID/PID + IAD
+ * descriptor. Callers must link it BEFORE any other function so the audio
+ * interfaces are 0-1 (the vendor uac_sa function hard-codes them). Uses
+ * syscalls rather than system(): a fork from the ~55 MB Rockbox process can
+ * fail with ENOMEM. */
+static void link_uac_sa(void)
 {
-    if (!dac_should_run() || !pcm_is_initialized())
-        return false;
-
     sysfs_set_string(USB_GADGET_PATH "/idVendor", "0x" USB_VID_STR);
     sysfs_set_string(USB_GADGET_PATH "/idProduct", "0x0004");
     sysfs_set_int(USB_GADGET_PATH "/bDeviceClass", USB_CLASS_MISC);
     sysfs_set_int(USB_GADGET_PATH "/bDeviceSubClass", 2);
     sysfs_set_int(USB_GADGET_PATH "/bDeviceProtocol", 1);
 
-    system("mkdir -p " USB_GADGET_PATH "/functions/uac_sa.a");
+    if (mkdir(USB_GADGET_PATH "/functions/uac_sa.a", 0755) < 0 && errno != EEXIST)
+        logf("uac_sa mkdir failed (%d)", errno);
     sysfs_set_int(USB_GADGET_PATH "/functions/uac_sa.a/c_chmask", 3);
     sysfs_set_int(USB_GADGET_PATH "/functions/uac_sa.a/c_ssize", 2);
     sysfs_set_int(USB_GADGET_PATH "/functions/uac_sa.a/c_srate", USB_DAC_SAMPLE_RATE);
-    system("ln -sf " USB_GADGET_PATH "/functions/uac_sa.a " USB_GADGET_PATH "/configs/c.1/");
+    if (symlink(USB_GADGET_PATH "/functions/uac_sa.a",
+                USB_GADGET_PATH "/configs/c.1/uac_sa.a") < 0 && errno != EEXIST)
+        logf("uac_sa link failed (%d)", errno);
+}
+
+/* Compose uac_sa into the adb config (see link_uac_sa()). Returns true if it
+ * composed the DAC. Skipped before audio_init() (no PCM mixer yet);
+ * re-applied once it is up. */
+static bool adb_compose_dac(void)
+{
+    if (!dac_should_run() || !pcm_is_initialized())
+        return false;
+
+    link_uac_sa();
     sysfs_set_string(USB_GADGET_PATH "/configs/c.1/strings/0x409/configuration", "uac,adb");
+    return true;
+}
+
+/* Compose uac_sa into the mass-storage config that enable_mass_storage()
+ * built: unlink storage, link uac_sa first, then relink storage after it so
+ * it becomes interface 2. Returns true if it composed the DAC. */
+static bool msc_compose_dac(void)
+{
+    if (!dac_should_run() || !pcm_is_initialized())
+        return false;
+
+    unlink(USB_GADGET_PATH "/configs/c.1/mass_storage.0");
+    link_uac_sa();
+    if (symlink(USB_GADGET_PATH "/functions/mass_storage.0",
+                USB_GADGET_PATH "/configs/c.1/mass_storage.0") < 0)
+        logf("mass_storage relink failed (%d)", errno);
+    sysfs_set_string(USB_GADGET_PATH "/configs/c.1/strings/0x409/configuration",
+                     is_adb_running ? "uac,adb,storage" : "uac,storage");
     return true;
 }
 
@@ -214,14 +257,38 @@ void usb_enable(bool on)
     logf(">>>>>>>>>>>>>>>>> usb_enable(%d)\n", on);
     logf("usb enable %d %d\n", on, _usb_mode);
 
-    /* ADB binds the UDC itself, and so does the USB-DAC while it is active,
-     * so leave the UDC alone in those cases. */
-    if (_usb_mode == USB_MODE_ADB || usb_audio_get_active())
+    /* ADB binds the UDC itself, and so does the standalone (charge-mode)
+     * USB-DAC while it is active, so leave the UDC alone in those cases. */
+    if (_usb_mode == USB_MODE_ADB)
+        return;
+    if (_usb_mode != USB_MODE_MASS_STORAGE && usb_audio_get_active())
         return;
 
-    // Re-arm the LUN on each connect, otherwise the disk is only exported the first time.
-    if (on && _usb_mode == USB_MODE_MASS_STORAGE)
-        set_mass_storage_lun();
+    if (_usb_mode == USB_MODE_MASS_STORAGE) {
+        if (on) {
+            /* Storage + DAC as one composite device, as upstream does for
+             * usb_audio "always" / "while mass-storage". */
+            msc_with_dac = msc_compose_dac();
+            // Re-arm the LUN on each connect, otherwise the disk is only exported the first time.
+            set_mass_storage_lun();
+            sysfs_set_string(USB_GADGET_PATH "/UDC", "13500000.otg_new");
+            /* /dev/uac_sa only appears once the UDC is bound. If the pump
+             * can't start, storage still works; the host just gets a DAC
+             * that plays nothing. */
+            if (msc_with_dac && !usb_dac_start())
+                logf("msc+dac: uac_sa pump failed to start");
+            return;
+        }
+
+        if (msc_with_dac) {
+            /* Stops the pump, unbinds the UDC and removes uac_sa; then put
+             * back the plain storage config for the next connect. */
+            disable_usb_audio();
+            msc_with_dac = false;
+            enable_mass_storage();
+            return;
+        }
+    }
 
     sysfs_set_string("/sys/kernel/config/usb_gadget/adb_demo/UDC",
                      on ? "13500000.otg_new" : "\n");
