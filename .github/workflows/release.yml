@@ -25,7 +25,7 @@ jobs:
       - name: Write release notes header
         run: |
           cat > notes.md <<'EOF'
-          **Tested on stock firmware:** _fill in (V1.6 / V2.0)_
+          **Tested on stock firmware:** V2.0
 
           ### Install
           1. Unzip `rockbox.zip` to the root of the player's SD card (it creates `.rockbox/`).
