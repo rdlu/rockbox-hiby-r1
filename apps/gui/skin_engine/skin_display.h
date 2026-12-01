@@ -54,10 +54,23 @@ void write_line(struct screen *display, struct align_pos *format_align,
                 int line, bool scroll, struct line_desc *line_desc);
 void draw_peakmeters(struct gui_wps *gwps, int line_number,
                      struct viewport *viewport);
+#ifdef HAVE_SKIN_VISUALIZER
+/* Draw the %vz visualizer as the "visualizer" settings say. full_refresh:
+   the viewport has just been cleared and redrawn. */
+void draw_visualizer(struct gui_wps *gwps, struct skin_viewport *skin_vp,
+                     struct skin_visualizer *sv, bool full_refresh);
+/* Ticks between frames while the visualizer is on screen and moving (the
+   "visualizer frame rate" setting), or 0 when the peak meters' rate will do */
+int skin_visualizer_interval(void);
+#endif
 #ifdef HAVE_ALBUMART
 /* Draw the album art bitmap from the given handle ID onto the given Skin.
    Call with clear = true to clear the bitmap instead of drawing it. */
 void draw_album_art(struct gui_wps *gwps, int handle_id, bool clear);
+/* Where in its viewport the album art bitmap of the given handle ID goes.
+   Returns false if there is nothing to draw. */
+bool album_art_rect(struct gui_wps *gwps, int handle_id, struct bitmap **bmp,
+                    short *x, short *y, short *width, short *height);
 #endif
 
 #endif
