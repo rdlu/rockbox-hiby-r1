@@ -157,6 +157,16 @@ struct draw_rectangle {
     unsigned end_colour;
 };
 
+#ifdef HAVE_SKIN_VISUALIZER
+/* %vz: where in its viewport the visualizer draws */
+struct skin_visualizer {
+    int16_t x;
+    int16_t y;
+    int16_t width;
+    int16_t height;
+};
+#endif
+
 struct align_pos {
     char* left;
     char* center;

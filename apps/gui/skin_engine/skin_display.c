@@ -756,6 +756,49 @@ void draw_peakmeters(struct gui_wps *gwps, int line_number,
 }
 
 #ifdef HAVE_ALBUMART
+/* Where in its viewport the album art bitmap of the given handle ID goes:
+   cropped to the skin's album art box and aligned in it. Returns false if
+   there is nothing to draw. */
+bool album_art_rect(struct gui_wps *gwps, int handle_id, struct bitmap **bmp,
+                    short *x, short *y, short *width, short *height)
+{
+    struct wps_data *data = gwps->data;
+    struct skin_albumart *aa = SKINOFFSETTOPTR(get_skin_buffer(data), data->albumart);
+
+    if (!aa || handle_id < 0 || bufgetdata(handle_id, 0, (void *)bmp) <= 0)
+        return false;
+
+    *x = aa->x;
+    *y = aa->y;
+    *width = (*bmp)->width;
+    *height = (*bmp)->height;
+
+    if (aa->width > 0)
+    {
+        /* Crop if the bitmap is too wide */
+        *width = MIN((*bmp)->width, aa->width);
+
+        /* Align */
+        if (aa->xalign & WPS_ALBUMART_ALIGN_RIGHT)
+            *x += aa->width - *width;
+        else if (aa->xalign & WPS_ALBUMART_ALIGN_CENTER)
+            *x += (aa->width - *width) / 2;
+    }
+
+    if (aa->height > 0)
+    {
+        /* Crop if the bitmap is too high */
+        *height = MIN((*bmp)->height, aa->height);
+
+        /* Align */
+        if (aa->yalign & WPS_ALBUMART_ALIGN_BOTTOM)
+            *y += aa->height - *height;
+        else if (aa->yalign & WPS_ALBUMART_ALIGN_CENTER)
+            *y += (aa->height - *height) / 2;
+    }
+    return true;
+}
+
 /* Draw the album art bitmap from the given handle ID onto the given WPS.
    Call with clear = true to clear the bitmap instead of drawing it. */
 void draw_album_art(struct gui_wps *gwps, int handle_id, bool clear)
@@ -779,41 +822,10 @@ void draw_album_art(struct gui_wps *gwps, int handle_id, bool clear)
         return;
     }
 
-    if (handle_id < 0)
-        return;
-
     struct bitmap *bmp;
-    if (bufgetdata(handle_id, 0, (void *)&bmp) <= 0)
+    short x, y, width, height;
+    if (!album_art_rect(gwps, handle_id, &bmp, &x, &y, &width, &height))
         return;
-
-    short x = aa->x;
-    short y = aa->y;
-    short width = bmp->width;
-    short height = bmp->height;
-
-    if (aa->width > 0)
-    {
-        /* Crop if the bitmap is too wide */
-        width = MIN(bmp->width, aa->width);
-
-        /* Align */
-        if (aa->xalign & WPS_ALBUMART_ALIGN_RIGHT)
-            x += aa->width - width;
-        else if (aa->xalign & WPS_ALBUMART_ALIGN_CENTER)
-            x += (aa->width - width) / 2;
-    }
-
-    if (aa->height > 0)
-    {
-        /* Crop if the bitmap is too high */
-        height = MIN(bmp->height, aa->height);
-
-        /* Align */
-        if (aa->yalign & WPS_ALBUMART_ALIGN_BOTTOM)
-            y += aa->height - height;
-        else if (aa->yalign & WPS_ALBUMART_ALIGN_CENTER)
-            y += (aa->height - height) / 2;
-    }
 
     if (!clear)
     {
@@ -881,6 +893,11 @@ int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout)
             if (skin_get_gwps(skin, i)->data->peak_meter_enabled)
                 skin_update(skin, i, SKIN_REFRESH_PEAK_METER);
 
-        next_refresh += HZ/PEAK_METER_FPS;
+#ifdef HAVE_SKIN_VISUALIZER
+        if (skin_visualizer_interval() > 0)
+            next_refresh += skin_visualizer_interval();
+        else
+#endif
+            next_refresh += HZ/PEAK_METER_FPS;
     }
 }

@@ -513,6 +513,26 @@ Examples:
 \end{enumerate}
 
 For general information where to put album art see \reference{ref:album_art}.
+
+\subsection{Visualizer}
+On targets that have it (the HiBy R1), a visualizer of the playing audio can
+be drawn where the album art is.
+  \begin{tagmap}
+    \config{\%vz}  & Draw the visualizer over the whole viewport. \\
+    \config{\%vz(x,y,width,height)}  & Draw it in that part of the viewport.
+          Each value can be a percentage or \config{-} for the default. \\
+  \end{tagmap}
+
+Put the tag on a line of its own after \config{\%Cd}, in the same viewport.
+The \setting{Visualizer} setting decides what is shown: the album art alone,
+the visualizer in front of it, the visualizer behind it, or the visualizer in
+its place. \setting{Front Layer Opacity} makes whichever of the two is in
+front see-through.
+\setting{Visualizer Type} selects spectrum bars, spectrum blocks, a mirrored
+spectrum, an oscilloscope or a vectorscope. It is drawn in the viewport's
+foreground colour. Both settings can be read with \config{\%St} and changed
+from a touch area with \config{setting\_inc}, using their configuration names
+\config{visualizer} and \config{visualizer type}.
 }
 
 \opt{recording}{

@@ -29,6 +29,8 @@
 
 /* define this if you have access to the quickscreen */
 #define HAVE_QUICKSCREEN
+/* the %vz skin tag: a visualizer in the album art's place */
+#define HAVE_SKIN_VISUALIZER
 #define HAVE_HOTKEY
 
 #define HAVE_HEADPHONE_DETECTION

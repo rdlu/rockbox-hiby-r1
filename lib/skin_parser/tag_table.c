@@ -267,6 +267,8 @@ static const struct tag_info legal_tags[] =
 
     TAG(SKIN_TOKEN_SUBSTRING,     "ss",   "IiT|s", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_DRAWRECTANGLE, "dr",   "[IP][IP][ip][ip]|ss", SKIN_REFRESH_STATIC),
+    /* audio visualizer: x, y, width, height, all optional */
+    TAG(SKIN_TOKEN_VISUALIZER,    "vz",   "|[ip][ip][ip][ip]", SKIN_REFRESH_PEAK_METER),
     TAG(SKIN_TOKEN_UNKNOWN,       ""  ,   "", 0)
     /* Keep this here to mark the end of the table */
 };

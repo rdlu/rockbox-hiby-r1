@@ -409,6 +409,12 @@ MENUITEM_SETTING(show_icons, &global_settings.show_icons, showicons_callback);
 MENUITEM_FUNCTION_W_PARAM(browse_themes, 0, ID2P(LANG_CUSTOM_THEME),
                           browse_folder, (void*)&themes, NULL, Icon_Config);
 MENUITEM_SETTING(cursor_style, &global_settings.cursor_style, NULL);
+#ifdef HAVE_SKIN_VISUALIZER
+MENUITEM_SETTING(visualizer, &global_settings.visualizer, NULL);
+MENUITEM_SETTING(visualizer_opacity, &global_settings.visualizer_opacity, NULL);
+MENUITEM_SETTING(visualizer_type, &global_settings.visualizer_type, NULL);
+MENUITEM_SETTING(visualizer_fps, &global_settings.visualizer_fps, NULL);
+#endif
 #if LCD_DEPTH > 1
 MENUITEM_SETTING(sep_menu, &global_settings.list_separator_height, NULL);
 #endif
@@ -436,6 +442,12 @@ MAKE_MENU(theme_menu, ID2P(LANG_THEME_MENU),
             &browse_sbs,
 #ifdef HAVE_REMOTE_LCD
             &browse_rsbs,
+#endif
+#ifdef HAVE_SKIN_VISUALIZER
+            &visualizer,
+            &visualizer_opacity,
+            &visualizer_type,
+            &visualizer_fps,
 #endif
             &show_icons,
 #ifdef HAVE_BACKDROP_IMAGE
