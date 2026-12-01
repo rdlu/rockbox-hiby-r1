@@ -25,6 +25,10 @@
 #include <stdlib.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <linux/fs.h>
 #include <string.h>
 #include <unistd.h>
 #include "config.h"
@@ -34,6 +38,7 @@
 #include "sysfs.h"
 #include "power.h"
 #include "usb-hiby-gadget.h"
+#include "string-extra.h"
 
 #include "audio.h"
 #include "pcm.h"
@@ -294,6 +299,84 @@ void usb_enable(bool on)
                      on ? "13500000.otg_new" : "\n");
 }
 
+/* The card stays mounted by the OS at PIVOT_ROOT (Rockbox itself runs from
+ * /tmp). While the host has it as mass storage it must not stay mounted
+ * read-write here as well: the device could write back over the host's
+ * changes and would keep a stale view of the card afterwards.
+ *
+ * On connect we unmount it (the USB screen has already closed fonts and the
+ * playlist files, and stopping playback unloaded the codec). If something
+ * still holds it, fall back to a read-only remount. On disconnect we mount
+ * it back with the same device, filesystem and options. */
+enum card_state { CARD_MOUNTED, CARD_UNMOUNTED, CARD_READONLY };
+static enum card_state card_state = CARD_MOUNTED;
+static char card_dev[64];
+static char card_fs[16];
+static char card_data[192];       /* fs-specific mount options */
+static unsigned long card_flags;  /* generic MS_* mount flags */
+
+/* Find PIVOT_ROOT in /proc/mounts and split its options into MS_* flags and
+ * the fs-specific data string. /proc/mounts shows the resolved path
+ * (/data is a symlink to /usr/data on the R1), so compare resolved paths. */
+static bool card_read_mount(void)
+{
+    char root[PATH_MAX];
+    if (!realpath(PIVOT_ROOT, root))
+        return false;
+
+    FILE *f = fopen("/proc/mounts", "r");
+    if (!f)
+        return false;
+
+    char dev[64], dir[PATH_MAX], fs[16], opts[256];
+    bool found = false;
+    while (fscanf(f, "%63s %4095s %15s %255s %*d %*d", dev, dir, fs, opts) == 4)
+    {
+        if (strcmp(dir, root) == 0)
+        {
+            found = true;   /* keep going: the last entry is the visible one */
+            strlcpy(card_dev, dev, sizeof(card_dev));
+            strlcpy(card_fs, fs, sizeof(card_fs));
+            card_flags = 0;
+            card_data[0] = '\0';
+            for (char *save, *o = strtok_r(opts, ",", &save); o;
+                 o = strtok_r(NULL, ",", &save))
+            {
+                if (!strcmp(o, "rw"))               continue;
+                else if (!strcmp(o, "ro"))          card_flags |= MS_RDONLY;
+                else if (!strcmp(o, "relatime"))    card_flags |= MS_RELATIME;
+                else if (!strcmp(o, "noatime"))     card_flags |= MS_NOATIME;
+                else if (!strcmp(o, "nodiratime"))  card_flags |= MS_NODIRATIME;
+                else if (!strcmp(o, "nosuid"))      card_flags |= MS_NOSUID;
+                else if (!strcmp(o, "nodev"))       card_flags |= MS_NODEV;
+                else if (!strcmp(o, "noexec"))      card_flags |= MS_NOEXEC;
+                else if (!strcmp(o, "sync"))        card_flags |= MS_SYNCHRONOUS;
+                else
+                {
+                    if (card_data[0])
+                        strlcat(card_data, ",", sizeof(card_data));
+                    strlcat(card_data, o, sizeof(card_data));
+                }
+            }
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+/* Drop everything this kernel cached about the card, so after a read-only
+ * session we see what the host wrote rather than our stale copy. */
+static void card_drop_caches(void)
+{
+    sysfs_set_string("/proc/sys/vm/drop_caches", "3");
+    int fd = open(card_dev, O_RDONLY);
+    if (fd >= 0)
+    {
+        ioctl(fd, BLKFLSBUF, 0);
+        close(fd);
+    }
+}
+
 /* This is called by usb thread after usb extract in order to return
  * regular FS access
  *
@@ -303,10 +386,37 @@ int disk_mount_all(void)
 {
     logf(">>>>>>>>>>>>>>>>> disk_mount_all()\n");
 
+    switch (card_state)
+    {
+    case CARD_UNMOUNTED:
+        /* The card may still be settling after the host let go; retry. */
+        for (int tries = 10; tries > 0; tries--)
+        {
+            if (mount(card_dev, PIVOT_ROOT, card_fs, card_flags, card_data) == 0)
+            {
+                card_state = CARD_MOUNTED;
+                break;
+            }
+            logf("card remount failed (%d)", errno);
+            sleep(HZ / 5);
+        }
+        break;
+    case CARD_READONLY:
+        card_drop_caches();
+        if (mount(card_dev, PIVOT_ROOT, card_fs,
+                  MS_REMOUNT | (card_flags & ~MS_RDONLY), card_data) == 0)
+            card_state = CARD_MOUNTED;
+        else
+            logf("card rw remount failed (%d)", errno);
+        break;
+    case CARD_MOUNTED:
+        break;
+    }
+
 #ifdef HAVE_MULTIDRIVE
     startup_rbhome();
 #endif
-    return 1;
+    return card_state == CARD_MOUNTED ? 1 : 0;
 }
 
 /* This is called by usb thread after all threads ACKs usb inserted message
@@ -315,18 +425,31 @@ int disk_mount_all(void)
  */
 int disk_unmount_all(void)
 {
-    // We're always mounted as rockbox lives on the sdcard
     logf(">>>>>>>>>>>>>>>>> disk_unmount_all()\n");
 
 #ifdef HAVE_MULTIDRIVE
     cleanup_rbhome();
 #endif
 
-#ifdef HAVE_MULTIDRIVE
-    startup_rbhome();
-#endif
+    if (card_state != CARD_MOUNTED || !card_read_mount())
+        return 0;
 
-    return 1;
+    sync();
+    if (umount(PIVOT_ROOT) == 0)
+    {
+        card_state = CARD_UNMOUNTED;
+        return 1;
+    }
+    logf("card umount failed (%d), trying read-only", errno);
+
+    if (mount(card_dev, PIVOT_ROOT, card_fs,
+              MS_REMOUNT | MS_RDONLY | card_flags, card_data) == 0)
+    {
+        card_state = CARD_READONLY;
+        return 1;
+    }
+    logf("card ro remount failed (%d); exporting it while mounted", errno);
+    return 0;
 }
 
 void enable_charging(void) {
