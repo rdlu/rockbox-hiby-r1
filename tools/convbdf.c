@@ -1299,6 +1299,10 @@ int gen_c_source(struct font* pf, char *path)
             pf->copyright? pf->copyright: "");
 
     /* generate bitmaps */
+    /* Without an offset table the glyphs are stored back to back, each
+     * BITMAP_WORDS(width) words per row: wider than 16 px is more than
+     * one word, so a glyph can take more than pf->height words. */
+    int src_ofs = 0;
     for (i=0; i<pf->size; ++i) {
         int x;
         int bitcount = 0;
@@ -1312,7 +1316,7 @@ int gen_c_source(struct font* pf, char *path)
         if (pf->offset && (pf->offset[i] == -1))
             continue;
 
-        bits = pf->bits + (pf->offset? (int)pf->offset[i]: (pf->height * i));
+        bits = pf->bits + (pf->offset? (int)pf->offset[i]: src_ofs);
 
         fprintf(ofp, "\n/* Character %d (0x%02x):\n   width %d",
                 char_code, char_code, width);
@@ -1350,7 +1354,8 @@ int gen_c_source(struct font* pf, char *path)
         else
             fprintf(ofp, " */\n");
 
-        bits = pf->bits + (pf->offset? (int)pf->offset[i]: (pf->height * i));
+        bits = pf->bits + (pf->offset? (int)pf->offset[i]: src_ofs);
+        src_ofs += BITMAP_WORDS(width) * pf->height; /* next glyph, if contiguous */
 #ifdef ROTATE /* pre-rotated into Rockbox bitmap format */
         {
           unsigned char bytemap[ROTATION_BUF_SIZE];
@@ -1611,6 +1616,10 @@ int gen_fnt_file(struct font* pf, char *path)
     writeint(ofp, pf->width? pf->size: 0);    /* # bytes of width */
     /* variable font data */
 #ifdef ROTATE
+    /* Without an offset table the glyphs are stored back to back, each
+     * BITMAP_WORDS(width) words per row: wider than 16 px is more than
+     * one word, so a glyph can take more than pf->height words. */
+    int src_ofs = 0;
     for (i=0; i<pf->size; ++i)
     {
         bitmap_t* bits;
@@ -1623,7 +1632,8 @@ int gen_fnt_file(struct font* pf, char *path)
         if (pf->offset && (pf->offset[i] == -1))
             continue;
 
-        bits = pf->bits + (pf->offset? (int)pf->offset[i]: (pf->height * i));
+        bits = pf->bits + (pf->offset? (int)pf->offset[i]: src_ofs);
+        src_ofs += BITMAP_WORDS(width) * pf->height; /* next glyph, if contiguous */
 
         size = rotleft(bytemap, sizeof(bytemap), bits, width, pf->height, char_code);
         if (size < 0) {
