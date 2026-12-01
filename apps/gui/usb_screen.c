@@ -41,6 +41,7 @@
 #include "playlist.h"
 #include "misc.h"
 #include "icons.h"
+#include "sound.h"
 
 #include "bitmaps/usblogo.h"
 
@@ -52,15 +53,58 @@
 #include "ata_mmc.h"
 #endif
 
+#if defined(USB_ENABLE_AUDIO) || defined(HAVE_HOST_USB_AUDIO)
+#define USB_SCREEN_DAC
+#endif
+
 struct usb_screen_vps_t
 {
     struct viewport parent;
     struct viewport logo;
-#ifndef USB_ENABLE_HID
-};
-#else
+#ifdef USB_ENABLE_HID
     struct viewport title;
+#endif
+#ifdef USB_SCREEN_DAC
+    struct viewport dac;    /* "USB-DAC Active" + volume, main screen only */
+#endif
 };
+
+#ifdef USB_SCREEN_DAC
+/* Fonts are closed for the whole USB session (font_disable_all()), so only
+ * glyphs already in the font cache can be drawn. Cache everything the DAC
+ * lines can show before that happens. */
+static void usb_dac_cache_glyphs(int font)
+{
+    char unit[32];
+    snprintf(unit, sizeof(unit), "-0123456789.: %s", sound_unit(SOUND_VOLUME));
+    font_getstringsize(str(LANG_USB_DAC_ACTIVE), NULL, NULL, font);
+    font_getstringsize(str(LANG_VOLUME), NULL, NULL, font);
+    font_getstringsize(unit, NULL, NULL, font);
+}
+
+/* Draw (or clear, when the DAC is off) the DAC status lines. */
+static void draw_usb_dac(struct viewport *dac, bool active)
+{
+    struct screen *screen = &screens[SCREEN_MAIN];
+    if (dac->height <= 0)
+        return;
+    struct viewport *last_vp = screen->set_viewport(dac);
+    screen->clear_viewport();
+    if (active)
+    {
+        char vol[32], line[64];
+        format_sound_value(vol, sizeof(vol), SOUND_VOLUME, global_status.volume);
+        snprintf(line, sizeof(line), "%s: %s", str(LANG_VOLUME), vol);
+        dac->flags |= VP_FLAG_ALIGN_CENTER;
+        screen->puts(0, 0, str(LANG_USB_DAC_ACTIVE));
+        screen->puts(0, 1, line);
+    }
+    screen->update_viewport();
+    screen->set_viewport(last_vp);
+}
+#endif /* USB_SCREEN_DAC */
+
+#ifdef USB_ENABLE_HID
 
 int usb_keypad_mode;
 static void draw_usb_keypad_mode(struct viewport *title)
@@ -75,19 +119,47 @@ static void draw_usb_keypad_mode(struct viewport *title)
 }
 #endif /* USB_ENABLE_HID */
 
-static void handle_usb_events(struct viewport *title)
+static void handle_usb_events(struct usb_screen_vps_t *main_vps)
 {
 #if (CONFIG_STORAGE & STORAGE_MMC) && !defined(SIMULATOR)
     int next_update = 0;
 #endif /* STORAGE_MMC */
     int button;
+#ifdef USB_ENABLE_HID
+    struct viewport *title = &main_vps->title;
+#else
+    (void)main_vps;
+#endif
+#ifdef USB_SCREEN_DAC
+    bool dac_shown = false;
+#endif
 
     /* Don't return until we get SYS_USB_DISCONNECTED */
     while(1)
     {
-#ifndef USB_ENABLE_HID
-        (void)title;
-#else
+#ifdef USB_SCREEN_DAC
+        /* The DAC starts (from the usb thread) only after every thread has
+         * acked the connect, i.e. after this screen is up, so poll it. While
+         * it runs, read actions so the volume keys keep working; the host's
+         * audio plays through the same hardware volume as local playback. */
+        bool dac_active = usb_audio_get_active();
+        if (dac_active != dac_shown)
+        {
+            draw_usb_dac(&main_vps->dac, dac_active);
+            dac_shown = dac_active;
+        }
+        if (dac_active)
+        {
+            button = get_action(CONTEXT_WPS, HZ/2);
+            if (button == ACTION_WPS_VOLUP || button == ACTION_WPS_VOLDOWN)
+            {
+                adjust_volume(button == ACTION_WPS_VOLUP ? 1 : -1);
+                draw_usb_dac(&main_vps->dac, true);
+            }
+        }
+        else
+#endif
+#ifdef USB_ENABLE_HID
         if (global_settings.usb_hid)
         {
             button = get_hid_usb_action();
@@ -193,6 +265,37 @@ static void usb_screen_fix_viewports(struct screen *screen,
         }
     }
 #endif
+
+#ifdef USB_SCREEN_DAC
+    struct viewport *dac = &usb_screen_vps->dac;
+    *dac = *parent;
+    dac->height = 0;
+    if (screen->screen_type == SCREEN_MAIN)
+    {
+        int char_height = font_get(parent->font)->height;
+        int top = logo->y + logo->height + char_height;
+#ifdef USB_ENABLE_HID
+        if (global_settings.usb_hid)
+            top = usb_screen_vps->title.y + usb_screen_vps->title.height;
+#endif
+        /* Two lines; if they don't fit below the logo, lift the logo (and
+         * the HID line) to the top of the parent viewport like HID does. */
+        if (top + 2 * char_height > parent->y + parent->height)
+        {
+            top -= logo->y - parent->y;
+#ifdef USB_ENABLE_HID
+            usb_screen_vps->title.y -= logo->y - parent->y;
+#endif
+            logo->y = parent->y;
+        }
+        if (top + 2 * char_height <= parent->y + parent->height)
+        {
+            dac->y = top;
+            dac->height = 2 * char_height;
+        }
+        usb_dac_cache_glyphs(parent->font);
+    }
+#endif
 }
 
 static void usb_screens_draw(struct usb_screen_vps_t *usb_screen_vps_ar)
@@ -234,7 +337,9 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
 #endif
 
     struct usb_screen_vps_t usb_screen_vps_ar[NB_SCREENS];
-    struct viewport *title = NULL;
+#ifdef USB_ENABLE_HID
+    struct viewport *title = &usb_screen_vps_ar[SCREEN_MAIN].title;
+#endif
 #if defined HAVE_TOUCHSCREEN
     enum touchscreen_mode old_mode = touchscreen_get_mode();
 
@@ -247,9 +352,6 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
 
 #ifdef USB_ENABLE_HID
     usb_keypad_mode = global_settings.usb_keypad_mode;
-    title = &usb_screen_vps_ar[SCREEN_MAIN].title;
-#else
-    title = NULL;
 #endif
 
     FOR_NB_SCREENS(i)
@@ -277,7 +379,7 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
     }
     usb_acknowledge(SYS_USB_CONNECTED_ACK, seqnum);
     usb_screens_draw(usb_screen_vps_ar);
-    handle_usb_events(title);
+    handle_usb_events(&usb_screen_vps_ar[SCREEN_MAIN]);
 
 #if defined(USB_ENABLE_HID)
     if (global_settings.usb_hid)
