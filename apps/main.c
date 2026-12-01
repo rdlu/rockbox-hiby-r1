@@ -61,7 +61,7 @@
 #include "talk.h"
 #include "plugin.h"
 #include "misc.h"
-#ifdef HIBY_LINUX
+#if defined(HIBY_LINUX) && !defined(SIMULATOR)
 #include "hiby_bluetooth.h"
 #endif
 #include "dircache.h"
@@ -244,7 +244,7 @@ int main(void)
 
     global_status.last_volume_change = 0;
     validate_start_directory_init();
-#ifdef HIBY_LINUX
+#if defined(HIBY_LINUX) && !defined(SIMULATOR)
     /* follow the last connected bluetooth headphones */
     hiby_bluetooth_init();
 #endif
