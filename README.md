@@ -23,6 +23,21 @@ this build to the Rockbox project; open an
 - The last connected headphones are reconnected at boot. Disconnecting
   from the menu forgets them.
 
+**USB**
+
+These build on the USB-DAC and USB mode settings from upstream's HiBy
+port (Settings → General Settings → System → USB).
+- With **USB mode** set to mass storage and **USB-DAC** set to "Always"
+  or "While In USB Mass-Storage Mode", the computer gets the SD card and
+  a USB sound card at the same time. Before, turning on the DAC removed
+  the card.
+- While the DAC is in use, the USB screen shows "USB-DAC Active" with
+  the current volume, and the volume keys change it.
+- The player unmounts the SD card while the computer has it, and mounts
+  it again when you unplug. Files the computer writes show up straight
+  away, and the card no longer comes up as "not properly unmounted".
+  This also works if you plug in while a track is playing.
+
 **R1 fixes**
 - The power button powers off reliably, including while charging, so
   the SD card isn't left corrupted.
