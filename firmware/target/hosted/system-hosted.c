@@ -34,6 +34,10 @@
 #include "lcd.h"
 #include "filesystem-hosted.h"
 #include "logf.h"
+#if defined(HIBY_LINUX)
+#include "kernel.h"
+#include "powermgmt.h"
+#endif
 
 /* to make thread-internal.h happy */
 uintptr_t *stackbegin;
@@ -56,6 +60,37 @@ static void hiby_init_signal(int sig, const char *fallback)
         system(fallback);
 }
 #endif
+
+#if defined(HIBY_LINUX)
+/* SIGINT asks Rockbox to quit cleanly: run the normal shutdown (resume
+ * info, settings, playlist and database files are saved and closed), then
+ * exit instead of powering off. Meant for host tools that need the SD card,
+ * e.g. to unmount it, and for Ctrl-C when running Rockbox by hand.
+ *
+ * The handler only sets a flag: it may run on any OS thread (Bluetooth and
+ * USB-DAC helpers included), where no Rockbox call is safe. A tick task
+ * then starts the shutdown, the same way the button driver posts events. */
+static volatile sig_atomic_t quit_requested = 0;
+
+static void quit_sig_handler(int sig)
+{
+    (void)sig;
+    quit_requested = 1;
+}
+
+static void quit_tick_task(void)
+{
+    static long next_try = 0;
+
+    if (!quit_requested || TIME_BEFORE(current_tick, next_try))
+        return;
+
+    /* The database can refuse a shutdown while it is busy; keep asking.
+     * sys_poweroff() also arms the 20 s forced-shutdown fallback. */
+    next_try = current_tick + 3*HZ;
+    sys_poweroff();
+}
+#endif /* HIBY_LINUX */
 
 static void sig_handler(int sig, siginfo_t *siginfo, void *context)
 {
@@ -111,6 +146,11 @@ void power_off(void)
     button_close_device();
     sync();
 #if defined(HIBY_LINUX)
+    /* Quit requested by SIGINT: everything is saved, so just leave. Use
+     * _exit(): exit() would run library destructors, and closing the
+     * vendor Bluetooth libraries can hang. */
+    if (quit_requested)
+        _exit(0);
     hiby_init_signal(SIGUSR2, "/sbin/poweroff");
 #else
     system("/sbin/poweroff");
@@ -139,6 +179,16 @@ void system_init(void)
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
+
+#if defined(HIBY_LINUX)
+    struct sigaction quit_sa;
+    memset(&quit_sa, 0, sizeof(quit_sa));
+    sigemptyset(&quit_sa.sa_mask);
+    quit_sa.sa_handler = quit_sig_handler;
+    quit_sa.sa_flags = SA_RESTART;
+    sigaction(SIGINT, &quit_sa, NULL);
+    tick_add_task(quit_tick_task);
+#endif
 }
 
 void system_reboot(void)
