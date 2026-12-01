@@ -184,6 +184,10 @@ lineout_poweroff
 touchscreen
 #endif
 
+#if defined(HAVE_SKIN_VISUALIZER)
+skin_visualizer
+#endif
+
 #if defined(HAVE_TOUCHPAD_DEADZONE)
 touchpad_deadzone
 #endif

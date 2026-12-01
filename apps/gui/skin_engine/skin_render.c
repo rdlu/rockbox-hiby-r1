@@ -195,6 +195,18 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
             if (do_refresh)
                 draw_peakmeters(gwps, info->line_number, &skin_vp->vp);
             break;
+#ifdef HAVE_SKIN_VISUALIZER
+        case SKIN_TOKEN_VISUALIZER:
+            if (do_refresh)
+            {
+                struct skin_visualizer *sv =
+                        SKINOFFSETTOPTR(skin_buffer, token->value.data);
+                if (sv)
+                    draw_visualizer(gwps, skin_vp, sv,
+                                    info->refresh_type == SKIN_REFRESH_ALL);
+            }
+            break;
+#endif
         case SKIN_TOKEN_DRAWRECTANGLE:
             if (do_refresh)
             {

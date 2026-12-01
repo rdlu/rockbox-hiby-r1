@@ -52,6 +52,22 @@ port (Settings → General Settings → System → USB).
 - Smartphone-style key lock: while locked, the backlight timeout is
   short, and with the screen off the first press only wakes it.
 
+**Visualizer**
+- Themes can show a visualizer where the album art is, with the new
+  `%vz` skin tag. The stock themes don't use it yet.
+- **Visualizer** (Settings → Theme Settings) chooses between the album
+  art alone, the visualizer in front of it, the visualizer behind it,
+  and the visualizer in the art's place. **Front Layer Opacity** makes
+  whichever is in front see-through: 30, 50, 70, 85 or 100%. What is
+  behind stays solid. **Visualizer Type** picks spectrum bars, spectrum blocks, a
+  mirrored spectrum, an oscilloscope or a stereo vectorscope.
+- On a new install both settings are in the quick screen's top and
+  bottom slots. With existing settings, set them there under Settings →
+  General Settings → Quick Screen Items.
+- **Visualizer Frame Rate** sets how often it is redrawn: 10, 15 (the
+  default), 20 or 25 times a second. More is smoother and uses more
+  battery with the screen on.
+
 ## Status
 
 | | |

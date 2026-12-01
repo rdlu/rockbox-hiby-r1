@@ -603,6 +603,41 @@ static int parse_listitemviewport(struct skin_element *element,
 }
 
 #if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
+#ifdef HAVE_SKIN_VISUALIZER
+/* %vz or %vz(x,y,width,height): the default is the whole viewport */
+static int parse_visualizer(struct skin_element *element,
+                            struct wps_token *token,
+                            struct wps_data *wps_data)
+{
+    (void)wps_data;
+    struct skin_visualizer *sv = skin_buffer_alloc(sizeof(*sv));
+    struct skin_tag_parameter *param;
+
+    if (!sv)
+        return -1;
+    sv->x = sv->y = 0;
+    sv->width = curr_vp->vp.width;
+    sv->height = curr_vp->vp.height;
+    if (element->params_count >= 4)
+    {
+        param = get_param(element, 0);
+        if (!isdefault(param))
+            sv->x = percent_parse_param(param, curr_vp->vp.width);
+        param = get_param(element, 1);
+        if (!isdefault(param))
+            sv->y = percent_parse_param(param, curr_vp->vp.height);
+        param = get_param(element, 2);
+        sv->width = isdefault(param) ? curr_vp->vp.width - sv->x
+                    : percent_parse_param(param, curr_vp->vp.width);
+        param = get_param(element, 3);
+        sv->height = isdefault(param) ? curr_vp->vp.height - sv->y
+                     : percent_parse_param(param, curr_vp->vp.height);
+    }
+    token->value.data = PTRTOSKINOFFSET(skin_buffer, sv);
+    return 0;
+}
+#endif
+
 static int parse_viewporttextstyle(struct skin_element *element,
                                    struct wps_token *token,
                                    struct wps_data *wps_data)
@@ -2580,6 +2615,11 @@ static int skin_element_callback(struct skin_element* element, void* data)
                 case SKIN_TOKEN_VAR_GETVAL:
                 case SKIN_TOKEN_VAR_TIMEOUT:
                     function = parse_skinvar;
+                    break;
+#endif
+#ifdef HAVE_SKIN_VISUALIZER
+                case SKIN_TOKEN_VISUALIZER:
+                    function = parse_visualizer;
                     break;
 #endif
                 default:

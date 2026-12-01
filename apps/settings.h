@@ -103,6 +103,26 @@ enum {
     FOLDER_ADVANCE_RANDOM,
 };
 
+#ifdef HAVE_SKIN_VISUALIZER
+/* what a skin's visualizer (%vz) shows in the album art's place */
+enum
+{
+    VISUALIZER_OFF = 0,     /* the album art only */
+    VISUALIZER_OVER_ART,    /* in front of the album art */
+    VISUALIZER_BEHIND_ART,  /* behind the album art */
+    VISUALIZER_ONLY,        /* instead of the album art */
+};
+
+enum
+{
+    VISUALIZER_BARS = 0,    /* spectrum bars with peak caps */
+    VISUALIZER_BLOCKS,      /* spectrum in LED-style segments */
+    VISUALIZER_MIRROR,      /* spectrum mirrored about the middle */
+    VISUALIZER_SCOPE,       /* oscilloscope */
+    VISUALIZER_VECTOR,      /* stereo vectorscope */
+};
+#endif
+
 /* repeat mode options */
 enum
 {
@@ -802,6 +822,13 @@ struct user_settings
     int speaker_mode; /* 0: off, 1: on, 2: auto (only if headphone detection) */
 #endif /* HAVE_SPEAKER */
     bool prevent_skip;
+
+#ifdef HAVE_SKIN_VISUALIZER
+    int visualizer;       /* VISUALIZER_OFF, _OVER_ART, ... */
+    int visualizer_type;  /* VISUALIZER_BARS, ... */
+    int visualizer_fps;   /* 0-3: 10, 15, 20, 25 frames a second */
+    int visualizer_opacity; /* 0-4: the front layer at 30, 50, 70, 85, 100% */
+#endif
 
 #ifdef HAVE_TOUCHSCREEN
     int touch_mode;

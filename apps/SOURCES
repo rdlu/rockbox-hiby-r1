@@ -118,6 +118,7 @@ gui/skin_engine/skin_engine.c
 gui/skin_engine/skin_parser.c
 gui/skin_engine/skin_render.c
 gui/skin_engine/skin_tokens.c
+gui/skin_engine/skin_visualizer.c
 #ifdef HAVE_TOUCHSCREEN
 gui/skin_engine/skin_touchsupport.c
 #endif

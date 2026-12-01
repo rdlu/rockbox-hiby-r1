@@ -2425,9 +2425,39 @@ const struct settings_list settings[] = {
                 NULL, NULL, touchpad_set_deadzone),
 #endif
 
+#ifdef HAVE_SKIN_VISUALIZER
+    CHOICE_SETTING(0, visualizer, LANG_VISUALIZER, VISUALIZER_OFF,
+                   "visualizer", "off,over album art,behind album art,only",
+                   NULL, 4,
+                   ID2P(LANG_OFF), ID2P(LANG_VISUALIZER_OVER_ART),
+                   ID2P(LANG_VISUALIZER_BEHIND_ART), ID2P(LANG_VISUALIZER_ONLY)),
+    /* of whichever is in front, the visualizer or the album art */
+    CHOICE_SETTING(0, visualizer_opacity, LANG_VISUALIZER_OPACITY, 2,
+                   "visualizer opacity", "30,50,70,85,100", NULL, 5,
+                   "30%", "50%", "70%", "85%", "100%"),
+    CHOICE_SETTING(0, visualizer_type, LANG_VISUALIZER_TYPE, VISUALIZER_BARS,
+                   "visualizer type", "bars,blocks,mirror,scope,vectorscope",
+                   NULL, 5,
+                   ID2P(LANG_VISUALIZER_BARS), ID2P(LANG_VISUALIZER_BLOCKS),
+                   ID2P(LANG_VISUALIZER_MIRROR), ID2P(LANG_VISUALIZER_SCOPE),
+                   ID2P(LANG_VISUALIZER_VECTOR)),
+    /* fewer frames a second: less smooth, easier on the battery */
+    CHOICE_SETTING(0, visualizer_fps, LANG_VISUALIZER_FPS, 1,
+                   "visualizer frame rate", "10,15,20,25", NULL, 4,
+                   "10 fps", "15 fps", "20 fps", "25 fps"),
+#endif
+
 #ifdef HAVE_QUICKSCREEN
+/* the free quick screen slots pick what the skin's visualizer shows */
+#ifdef HAVE_SKIN_VISUALIZER
+#define QS_TOP_DEFAULT    &global_settings.visualizer
+#define QS_BOTTOM_DEFAULT &global_settings.visualizer_type
+#else
+#define QS_TOP_DEFAULT    NULL
+#define QS_BOTTOM_DEFAULT NULL
+#endif
    CUSTOM_SETTING(0, qs_items[QUICKSCREEN_TOP], LANG_TOP_QS_ITEM,
-                  NULL, "qs top",
+                  QS_TOP_DEFAULT, "qs top",
                   qs_load_from_cfg, qs_write_to_cfg,
                   qs_is_changed, qs_set_default),
    CUSTOM_SETTING(0, qs_items[QUICKSCREEN_LEFT], LANG_LEFT_QS_ITEM,
@@ -2439,7 +2469,7 @@ const struct settings_list settings[] = {
                   qs_load_from_cfg, qs_write_to_cfg,
                   qs_is_changed, qs_set_default),
    CUSTOM_SETTING(0, qs_items[QUICKSCREEN_BOTTOM], LANG_BOTTOM_QS_ITEM,
-                  NULL, "qs bottom",
+                  QS_BOTTOM_DEFAULT, "qs bottom",
                   qs_load_from_cfg, qs_write_to_cfg,
                   qs_is_changed, qs_set_default),
    OFFON_SETTING(0, shortcuts_replaces_qs, LANG_USE_SHORTCUTS_INSTEAD_OF_QS,

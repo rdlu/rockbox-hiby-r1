@@ -17313,3 +17313,207 @@
     *: "Equalizer optimizer"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_VISUALIZER
+  desc: in the theme settings menu and the quick screen: what a theme with a visualizer shows where the album art is
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Visualizer"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Visualizer"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Visualizer"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_OVER_ART
+  desc: visualizer setting: drawn in front of the album art, see-through as the visualizer opacity setting says
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "In Front of Album Art"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "In Front of Album Art"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "In Front of Album Art"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_ONLY
+  desc: visualizer setting: shown in place of the album art
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Instead of Album Art"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Instead of Album Art"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Instead of Album Art"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_TYPE
+  desc: in the theme settings menu and the quick screen: which visualizer to draw
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Visualizer Type"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Visualizer Type"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Visualizer Type"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_BARS
+  desc: visualizer type: spectrum analyzer bars
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Spectrum Bars"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Spectrum Bars"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Spectrum Bars"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_BLOCKS
+  desc: visualizer type: spectrum analyzer made of stacked segments, like an LED meter
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Spectrum Blocks"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Spectrum Blocks"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Spectrum Blocks"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_MIRROR
+  desc: visualizer type: spectrum analyzer bars mirrored about the middle
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Mirrored Spectrum"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Mirrored Spectrum"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Mirrored Spectrum"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_SCOPE
+  desc: visualizer type: waveform
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Oscilloscope"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Oscilloscope"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Oscilloscope"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_VECTOR
+  desc: visualizer type: left against right channel plot
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Vectorscope"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Vectorscope"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Vectorscope"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_BEHIND_ART
+  desc: visualizer setting: drawn behind the album art, which is see-through as the visualizer opacity setting says
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Behind Album Art"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Behind Album Art"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Behind Album Art"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_FPS
+  desc: in the theme settings menu: how many times a second the visualizer is redrawn
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Visualizer Frame Rate"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Visualizer Frame Rate"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Visualizer Frame Rate"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VISUALIZER_OPACITY
+  desc: in the theme settings menu: how solid the layer in front is, the visualizer or the album art
+  user: core
+  <source>
+    *: none
+    skin_visualizer: "Front Layer Opacity"
+  </source>
+  <dest>
+    *: none
+    skin_visualizer: "Front Layer Opacity"
+  </dest>
+  <voice>
+    *: none
+    skin_visualizer: "Front layer opacity"
+  </voice>
+</phrase>
