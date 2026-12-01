@@ -460,8 +460,38 @@ void enable_charging(void) {
     disable_usb_audio();
 }
 
+/* Whether adbd is already serving the host with the gadget composed the way
+ * enable_adb() would build it ("adb", or "uac,adb" with the USB-DAC). This is
+ * the case when Rockbox restarts in adb mode, e.g. a theme change pushed over
+ * adb. */
+static bool adb_already_up(bool want_dac)
+{
+    char conf[64] = {0}, udc[64] = {0};
+
+    if (!sysfs_get_string(USB_GADGET_PATH "/configs/c.1/strings/0x409/configuration",
+                          conf, sizeof(conf))
+        || strcmp(conf, want_dac ? "uac,adb" : "adb") != 0)
+        return false;
+    if (!sysfs_get_string(USB_GADGET_PATH "/UDC", udc, sizeof(udc)) || !udc[0])
+        return false;
+    if (access(USB_GADGET_PATH "/configs/c.1/ffs.adb", F_OK) != 0)
+        return false;
+    return system("pidof adbd >/dev/null 2>&1") == 0;
+}
+
 void enable_adb(void) {
     logf(">>>>>>>>>>>>>>>>> set_adb()\n");
+
+    /* Leave a working adb session alone: killing adbd and rebinding the UDC
+     * while the host is mid-transfer can wedge the gadget until a reboot
+     * (the host then sees "device descriptor read/64, error -110"). */
+    bool want_dac = dac_should_run() && pcm_is_initialized();
+    if (adb_already_up(want_dac)) {
+        logf("adb already up, keeping it\n");
+        if (want_dac)
+            usb_dac_start();
+        return;
+    }
 
     // Stop the respawner FIRST so it can't rebind adbd under us.
     system("killall adbserver.sh adbd 2>/dev/null");
