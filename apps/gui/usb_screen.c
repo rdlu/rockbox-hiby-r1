@@ -376,6 +376,12 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
     {
         /* The font system leaves the .fnt fd's open, so we need for force close them all */
         font_disable_all();
+#if (CONFIG_PLATFORM & PLATFORM_HOSTED)
+        /* Hosted storage is a real OS mount: release the playlist files so
+         * the target can unmount the card for the host. playlist_resume()
+         * below reopens them. */
+        playlist_close_files();
+#endif
     }
     usb_acknowledge(SYS_USB_CONNECTED_ACK, seqnum);
     usb_screens_draw(usb_screen_vps_ar);

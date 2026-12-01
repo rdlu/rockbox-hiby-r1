@@ -2033,6 +2033,21 @@ void playlist_shutdown(void)
     playlist_write_unlock(playlist);
 }
 
+/*
+ * Close the current playlist's open files (playlist + control file) without
+ * stopping audio, so the storage can be unmounted while the USB screen is up.
+ * playlist_resume() reopens them after USB. Unlike playlist_shutdown(), this
+ * is safe to call while the audio thread is parked for USB.
+ */
+void playlist_close_files(void)
+{
+    struct playlist_info* playlist = &current_playlist;
+    playlist_write_lock(playlist);
+    pl_close_playlist(playlist);
+    pl_close_control(playlist);
+    playlist_write_unlock(playlist);
+}
+
 /* returns number of tracks in playlist (includes queued/inserted tracks) */
 int playlist_amount_ex(const struct playlist_info* playlist)
 {
