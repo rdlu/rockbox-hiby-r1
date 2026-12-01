@@ -21,7 +21,7 @@
 
 #include "config.h"
 
-#ifdef HIBY_LINUX
+#if defined(HIBY_LINUX) && !defined(SIMULATOR)
 
 #include <stdio.h>
 #include <string.h>
