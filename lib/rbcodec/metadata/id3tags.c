@@ -1141,6 +1141,13 @@ retry_with_limit:
 
         logf("id3v2 frame: %.4s", header);
 
+        /* note lyrics frames for the lyrics viewer, which reads them itself */
+        if (version == ID3_VER_2_2 ? (!memcmp(header, "SLT", 3) ||
+                                      !memcmp(header, "ULT", 3))
+                                   : (!memcmp(header, "SYLT", 4) ||
+                                      !memcmp(header, "USLT", 4)))
+            entry->has_embedded_lyrics = true;
+
         /* Check for certain frame headers
 
            'size' is the amount of frame bytes remaining.  We decrement it by

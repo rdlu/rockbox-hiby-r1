@@ -460,6 +460,21 @@ long read_vorbis_tags(int fd, struct mp3entry *id3,
             continue;
         }
 
+        /* Lyrics are read later by whoever shows them; only note where.
+           In Ogg a comment can be split across pages, so only FLAC's
+           contiguous text is located. */
+        if (!strcasecmp(name, "LYRICS") || !strcasecmp(name, "UNSYNCEDLYRICS"))
+        {
+            if (id3->codectype == AFMT_FLAC && len > 0 &&
+                (!id3->has_embedded_lyrics || !strcasecmp(name, "LYRICS")))
+            {
+                id3->has_embedded_lyrics = true;
+                id3->lyrics_pos = lseek(file.fd, 0, SEEK_CUR) - read_len;
+                id3->lyrics_size = len;
+            }
+            continue;
+        }
+
         len = parse_tag(name, id3->path, id3, buf, buf_remaining, TAGTYPE_VORBIS);
 
         buf += len;
