@@ -333,6 +333,13 @@ struct mp3entry {
 
     /* For ASF files with MP3 audio stream */
     bool is_asf_stream;
+
+    /* Lyrics in the file's own tags: an ID3v2 SYLT/USLT frame, or a
+       LYRICS/UNSYNCEDLYRICS comment in a FLAC file. Only the FLAC text is
+       located (in UTF-8, at lyrics_pos); ID3 frames are left to the reader. */
+    bool has_embedded_lyrics;
+    off_t lyrics_pos;
+    int lyrics_size;
 };
 
 unsigned int probe_file_format(const char *filename); /* returns audio_fmt */
