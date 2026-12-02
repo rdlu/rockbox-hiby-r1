@@ -31,6 +31,9 @@
 #define HAVE_QUICKSCREEN
 /* the %vz skin tag: a visualizer in the album art's place */
 #define HAVE_SKIN_VISUALIZER
+/* an empty bottom quick screen slot opens the lyrics viewer (and, with
+   HAVE_SKIN_VISUALIZER, an empty top slot the visualizer's settings) */
+#define HAVE_QUICKSCREEN_LYRICS
 #define HAVE_HOTKEY
 
 #define HAVE_HEADPHONE_DETECTION

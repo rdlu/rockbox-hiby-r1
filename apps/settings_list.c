@@ -2448,14 +2448,10 @@ const struct settings_list settings[] = {
 #endif
 
 #ifdef HAVE_QUICKSCREEN
-/* the free quick screen slots pick what the skin's visualizer shows */
-#ifdef HAVE_SKIN_VISUALIZER
-#define QS_TOP_DEFAULT    &global_settings.visualizer
-#define QS_BOTTOM_DEFAULT &global_settings.visualizer_type
-#else
+/* empty top and bottom slots open the visualizer settings and the lyrics
+   where those exist (see quickscreen.c) */
 #define QS_TOP_DEFAULT    NULL
 #define QS_BOTTOM_DEFAULT NULL
-#endif
    CUSTOM_SETTING(0, qs_items[QUICKSCREEN_TOP], LANG_TOP_QS_ITEM,
                   QS_TOP_DEFAULT, "qs top",
                   qs_load_from_cfg, qs_write_to_cfg,

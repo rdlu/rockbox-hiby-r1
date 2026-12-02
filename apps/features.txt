@@ -188,6 +188,10 @@ touchscreen
 skin_visualizer
 #endif
 
+#if defined(HAVE_QUICKSCREEN_LYRICS)
+quickscreen_lyrics
+#endif
+
 #if defined(HAVE_TOUCHPAD_DEADZONE)
 touchpad_deadzone
 #endif

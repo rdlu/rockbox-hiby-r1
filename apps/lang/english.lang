@@ -17517,3 +17517,54 @@
     skin_visualizer: "Front layer opacity"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_LYRICS
+  desc: in the quick screen: the slot that opens the lyrics of the playing track
+  user: core
+  <source>
+    *: none
+    quickscreen_lyrics: "Lyrics"
+  </source>
+  <dest>
+    *: none
+    quickscreen_lyrics: "Lyrics"
+  </dest>
+  <voice>
+    *: none
+    quickscreen_lyrics: "Lyrics"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LYRICS_AVAILABLE
+  desc: in the quick screen: the playing track has lyrics to show
+  user: core
+  <source>
+    *: none
+    quickscreen_lyrics: "Available"
+  </source>
+  <dest>
+    *: none
+    quickscreen_lyrics: "Available"
+  </dest>
+  <voice>
+    *: none
+    quickscreen_lyrics: "Available"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LYRICS_NONE
+  desc: in the quick screen: no lyrics were found for the playing track
+  user: core
+  <source>
+    *: none
+    quickscreen_lyrics: "None found"
+  </source>
+  <dest>
+    *: none
+    quickscreen_lyrics: "None found"
+  </dest>
+  <voice>
+    *: none
+    quickscreen_lyrics: "None found"
+  </voice>
+</phrase>

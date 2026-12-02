@@ -31,6 +31,14 @@
 #include "option_select.h"
 #include "appevents.h"
 #include "statusbar-skinned.h"
+#ifdef HAVE_QUICKSCREEN_LYRICS
+#include "lyrics.h"
+#include "audio.h"
+#include "menu.h"
+#include "settings.h"
+#include "menus/exported_menus.h"
+#include "root_menu.h"
+#endif
 
  /* 2 lines each for the top, middle, and bottom section = 6 in total.
     With less space, top and bottom sections lose a line = 4 in total. */
@@ -47,9 +55,19 @@
 
 #define FOR_QS_ITEMS(i) for (int i = 0; i < QUICKSCREEN_ITEM_COUNT; i++)
 
+/* What an empty slot opens instead of changing a setting */
+enum qs_shortcut
+{
+    QS_SHORTCUT_NONE = 0,
+    QS_SHORTCUT_VISUALIZER, /* the visualizer's settings */
+    QS_SHORTCUT_LYRICS,     /* the lyrics of the playing track */
+};
+
 struct quickscreen
 {
     const struct settings_list *items[QUICKSCREEN_ITEM_COUNT];
+    enum qs_shortcut shortcuts[QUICKSCREEN_ITEM_COUNT];
+    enum qs_shortcut open;  /* the shortcut chosen on leaving */
     struct viewport parent[NB_SCREENS];
     struct viewport vps[NB_SCREENS][QUICKSCREEN_ITEM_COUNT];
     struct viewport vp_icons[NB_SCREENS];
@@ -186,14 +204,90 @@ static void quickscreen_setup_viewports(struct quickscreen *qs,
     setup_icons(&qs->vp_icons[screen], vps);
 }
 
-/* Draw settings item into current viewport */
-static void quickscreen_draw_setting(const struct settings_list *item,
-                                     struct screen *display, bool single_line)
+#ifdef HAVE_QUICKSCREEN_LYRICS
+/* Is the slot free for a shortcut? The visualizer's settings count as free:
+   they are all in the visualizer shortcut now, and older builds put two of
+   them in the quick screen. */
+static bool quickscreen_slot_free(enum quickscreen_item item)
+{
+    const struct settings_list *setting = global_settings.qs_items[item];
+    if (setting == NULL)
+        return true;
+#ifdef HAVE_SKIN_VISUALIZER
+    if (setting == find_setting(&global_settings.visualizer) ||
+        setting == find_setting(&global_settings.visualizer_opacity) ||
+        setting == find_setting(&global_settings.visualizer_type) ||
+        setting == find_setting(&global_settings.visualizer_fps))
+        return true;
+#endif
+    return false;
+}
+#endif
+
+/* The shortcut a free slot holds on this target, if any */
+static enum qs_shortcut quickscreen_shortcut(enum quickscreen_item item)
+{
+#ifdef HAVE_QUICKSCREEN_LYRICS
+    if (quickscreen_slot_free(item))
+    {
+#ifdef HAVE_SKIN_VISUALIZER
+        if (item == QUICKSCREEN_TOP)
+            return QS_SHORTCUT_VISUALIZER;
+#endif
+        if (item == QUICKSCREEN_BOTTOM)
+            return QS_SHORTCUT_LYRICS;
+    }
+#else
+    (void)item;
+#endif
+    return QS_SHORTCUT_NONE;
+}
+
+/* Title or value of a slot: its setting, or the shortcut it holds.
+   NULL if the slot is empty. */
+const char *quickscreen_item_text(enum quickscreen_item item, bool value,
+                                  char *buf, int buf_size)
+{
+    const struct settings_list *setting = global_settings.qs_items[item];
+
+    switch (quickscreen_shortcut(item))
+    {
+#ifdef HAVE_QUICKSCREEN_LYRICS
+#ifdef HAVE_SKIN_VISUALIZER
+        case QS_SHORTCUT_VISUALIZER:
+            /* show which way it's set, it's what changes most */
+            setting = find_setting(&global_settings.visualizer);
+            if (!value || !setting)
+                return str(LANG_VISUALIZER);
+            break;
+#endif
+        case QS_SHORTCUT_LYRICS:
+            if (!value)
+                return str(LANG_LYRICS);
+            return str(lyrics_available(audio_current_track()) ?
+                       LANG_LYRICS_AVAILABLE : LANG_LYRICS_NONE);
+#endif
+        default:
+            break;
+    }
+
+    if (!setting)
+        return NULL;
+    if (!value)
+        return P2STR(ID2P(setting->lang_id));
+    return option_get_valuestring(setting, buf, buf_size,
+                                  option_value_as_int(setting));
+}
+
+/* Draw a slot into the current viewport */
+static void quickscreen_draw_item(enum quickscreen_item item,
+                                  struct screen *display, bool single_line)
 {
     char buf[MAX_PATH];
-    const char *title = P2STR(ID2P(item->lang_id));
-    const char *value = option_get_valuestring(item, buf, sizeof buf,
-                                               option_value_as_int(item));
+    const char *title = quickscreen_item_text(item, false, NULL, 0);
+    const char *value = quickscreen_item_text(item, true, buf, sizeof buf);
+    if (!title || !value)
+        return;
     if (single_line)
     {
         char text[MAX_PATH];
@@ -223,8 +317,8 @@ static void quickscreen_update(struct quickscreen *qs, enum quickscreen_item sel
             {
                 struct viewport *last_vp = display->set_viewport(&vps[i]);
                 display->clear_viewport();
-                quickscreen_draw_setting(qs->items[i], display,
-                                         viewport_get_nb_lines(&vps[i]) < 2);
+                quickscreen_draw_item(i, display,
+                                      viewport_get_nb_lines(&vps[i]) < 2);
                 display->set_viewport(last_vp);
             }
 
@@ -243,11 +337,11 @@ static void quickscreen_draw(struct quickscreen *qs, enum screen_type screen)
     display->clear_viewport();
 
     FOR_QS_ITEMS(i)
-        if (qs->items[i])
+        if (qs->items[i] || qs->shortcuts[i])
         {
             display->set_viewport(&vps[i]);
-            quickscreen_draw_setting(qs->items[i], display,
-                                     viewport_get_nb_lines(&vps[i]) < 2);
+            quickscreen_draw_item(i, display,
+                                  viewport_get_nb_lines(&vps[i]) < 2);
         }
 
     /* icons */
@@ -267,13 +361,13 @@ static void quickscreen_draw(struct quickscreen *qs, enum screen_type screen)
                                  vp_icons->height/2 - QS_ICON_HEIGHT/2,
                                  QS_ICON_WIDTH, QS_ICON_HEIGHT);
 
-        if (qs->items[QUICKSCREEN_TOP])
+        if (qs->items[QUICKSCREEN_TOP] || qs->shortcuts[QUICKSCREEN_TOP])
             display->mono_bitmap(bitmap_icons_7x8[Icon_UpArrow],
                                  vp_icons->width/2 - QS_ICON_WIDTH/2,
                                  0,
                                  QS_ICON_WIDTH, QS_ICON_HEIGHT);
 
-        if (qs->items[QUICKSCREEN_BOTTOM])
+        if (qs->items[QUICKSCREEN_BOTTOM] || qs->shortcuts[QUICKSCREEN_BOTTOM])
             display->mono_bitmap(bitmap_icons_7x8[Icon_DownArrow],
                                  vp_icons->width/2 - QS_ICON_WIDTH/2,
                                  vp_icons->height - QS_ICON_HEIGHT,
@@ -338,6 +432,11 @@ static bool quickscreen_do_button(struct quickscreen * qs, int button,
             return false;
     }
 
+    if (qs->shortcuts[*item])
+    {
+        qs->open = qs->shortcuts[*item];
+        return true;
+    }
     if (qs->items[*item] == NULL)
         return false;
 
@@ -466,6 +565,8 @@ static void quickscreen_main(struct quickscreen * qs)
         }
         if (quickscreen_do_button(qs, button, &item))
         {
+            if (qs->open)
+                break;
             qs->result |= QUICKSCREEN_CHANGED;
             can_quit = true;
             quickscreen_update(qs, item);
@@ -506,10 +607,14 @@ int quickscreen_show(int button_enter)
     qs.button_enter = button_enter;
     qs.result = QUICKSCREEN_OK;
     qs.volume_item = QUICKSCREEN_ITEM_COUNT;
+    qs.open = QS_SHORTCUT_NONE;
 
     FOR_QS_ITEMS(i)
     {
         qs.items[i] = global_settings.qs_items[i];
+        qs.shortcuts[i] = quickscreen_shortcut(i);
+        if (qs.shortcuts[i])
+            qs.items[i] = NULL;
 
         if (!is_setting_quickscreenable(qs.items[i]))
             qs.items[i] = NULL;
@@ -522,6 +627,27 @@ int quickscreen_show(int button_enter)
 
     if (qs.result & QUICKSCREEN_CHANGED)
         settings_save();
+
+    /* A shortcut opens its screen once the quick screen is gone; leaving
+       that screen goes back to where the quick screen was opened from. */
+    switch (qs.open)
+    {
+#ifdef HAVE_QUICKSCREEN_LYRICS
+#ifdef HAVE_SKIN_VISUALIZER
+        case QS_SHORTCUT_VISUALIZER:
+            if (do_menu(&visualizer_menu, NULL, NULL, false) == MENU_ATTACHED_USB)
+                qs.result |= QUICKSCREEN_IN_USB;
+            settings_save();
+            break;
+#endif
+        case QS_SHORTCUT_LYRICS:
+            if (lyrics_show())
+                qs.result |= QUICKSCREEN_IN_USB;
+            break;
+#endif
+        default:
+            break;
+    }
 
     return qs.result & ~QUICKSCREEN_CHANGED;
 }

@@ -414,6 +414,9 @@ MENUITEM_SETTING(visualizer, &global_settings.visualizer, NULL);
 MENUITEM_SETTING(visualizer_opacity, &global_settings.visualizer_opacity, NULL);
 MENUITEM_SETTING(visualizer_type, &global_settings.visualizer_type, NULL);
 MENUITEM_SETTING(visualizer_fps, &global_settings.visualizer_fps, NULL);
+/* the same four on their own, opened from the quick screen */
+MAKE_MENU(visualizer_menu, ID2P(LANG_VISUALIZER), NULL, Icon_Wps,
+          &visualizer, &visualizer_opacity, &visualizer_type, &visualizer_fps);
 #endif
 #if LCD_DEPTH > 1
 MENUITEM_SETTING(sep_menu, &global_settings.list_separator_height, NULL);

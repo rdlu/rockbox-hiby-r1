@@ -47,6 +47,9 @@ enum quickscreen_return {
 int quickscreen_show(int button_enter);
 void quickscreen_set_skinned(enum screen_type screen, bool skinned);
 bool is_setting_quickscreenable(const struct settings_list *setting);
+/* A slot's title (value false) or value as text, NULL for an empty slot */
+const char *quickscreen_item_text(enum quickscreen_item item, bool value,
+                                  char *buf, int buf_size);
 
 #endif /*_GUI_QUICK_SCREEN_H_*/
 #endif /* HAVE_QUICKSCREEN */

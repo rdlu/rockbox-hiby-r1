@@ -1154,16 +1154,9 @@ static const char* get_qs_token_value(struct wps_token *token, char *buf, int bu
         default:
             return NULL;
     }
-    const struct settings_list *qs_setting = global_settings.qs_items[item];
+    const char *text = quickscreen_item_text(item, data_token, buf, buf_size);
 
-    if (qs_setting == NULL)
-        return "ERR";
-
-    if (data_token)
-        return option_get_valuestring(qs_setting, buf, buf_size,
-                                      option_value_as_int(qs_setting));
-
-    return P2STR(ID2P(qs_setting->lang_id));
+    return text ? text : "ERR";
 }
 #endif /*def HAVE_QUICKSCREEN */
 
