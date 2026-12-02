@@ -61,12 +61,28 @@ port (Settings → General Settings → System → USB).
   whichever is in front see-through: 30, 50, 70, 85 or 100%. What is
   behind stays solid. **Visualizer Type** picks spectrum bars, spectrum blocks, a
   mirrored spectrum, an oscilloscope or a stereo vectorscope.
-- On a new install both settings are in the quick screen's top and
-  bottom slots. With existing settings, set them there under Settings →
-  General Settings → Quick Screen Items.
+- Up in the quick screen opens these four settings. Leaving them goes
+  straight back to the play screen.
 - **Visualizer Frame Rate** sets how often it is redrawn: 10, 15 (the
   default), 20 or 25 times a second. More is smoother and uses more
   battery with the screen on.
+
+**Lyrics**
+- Down in the quick screen opens the lyrics of the playing track; it
+  also says whether the track has any. Left and right are still shuffle
+  and repeat.
+- To go back to the play screen, tap the top-right cell (3×3 grid touch
+  mode), tap anywhere (point mode), or hold Play.
+- Lyrics come from a `.lrc`, `.lrc8`, `.snc` or `.txt` file named after
+  the track (next to it, in a `Lyrics` folder beside it, or under
+  `/Lyrics`), from an MP3's ID3 SYLT/USLT frame, or from a FLAC file's
+  `LYRICS` or `UNSYNCEDLYRICS` tag. Timed lyrics (`[mm:ss.xx]` lines)
+  scroll with the song.
+- The new `%ly` skin tag is true when the track has lyrics, for a badge
+  such as `%?ly<LRC|>`. The stock themes don't use it yet.
+- The top and bottom slots only hold these shortcuts while they are
+  empty (or hold a visualizer setting). Putting another setting there,
+  from its context menu, replaces the shortcut.
 
 ## Status
 
