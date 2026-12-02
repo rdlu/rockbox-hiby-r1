@@ -1512,6 +1512,98 @@ static bool read_id3(void)
     rb->close(fd);
     return current.loaded_lrc;
 }
+
+/*******************************
+ * read lyrics from a FLAC file's LYRICS or UNSYNCEDLYRICS comment
+ *******************************/
+/* Calls parser on each line of the embedded text, in UTF-8 with the line
+   end removed. Returns false if a line could not be read or parsed. */
+static bool parse_embedded_lines(int fd, bool (*parser)(char *, off_t))
+{
+    char chunk[128], line[MAX_LINE_LEN];
+    int left = current.id3->lyrics_size, len = 0;
+
+    if (rb->lseek(fd, current.id3->lyrics_pos, SEEK_SET) < 0)
+        return false;
+    while (left > 0)
+    {
+        int n = rb->read(fd, chunk, MIN(left, (int)sizeof chunk));
+        if (n <= 0)
+            return false;
+        left -= n;
+        for (int i = 0; i < n; i++)
+        {
+            if (chunk[i] == '\r')
+                continue;
+            if (chunk[i] != '\n')
+            {
+                /* too long: keep the start, drop the rest */
+                if (len < MAX_LINE_LEN - 1)
+                    line[len++] = chunk[i];
+                continue;
+            }
+            line[len] = '\0';
+            len = 0;
+            if (!parser(line, -1))
+                return true; /* done, or the buffer is full */
+        }
+    }
+    if (len > 0)
+    {
+        line[len] = '\0';
+        parser(line, -1);
+    }
+    return true;
+}
+
+/* A line of LRC starts with a time tag such as [01:23.45] */
+static bool is_lrc_line(char *line, off_t file_offset)
+{
+    (void)file_offset;
+    char *end;
+    if (line[0] == '[' && (end = rb->strchr(line, ']')) != NULL)
+    {
+        *end = '\0';
+        bool timed = isdigit(line[1]) && rb->strchr(line, ':');
+        *end = ']';
+        if (timed)
+        {
+            current.type = ID3_SYLT;
+            return false; /* found one, no need to look further */
+        }
+    }
+    return true;
+}
+
+static bool read_embedded_lyrics(void)
+{
+    int fd;
+    struct lrc_line *lrc_line;
+
+    if (!current.id3->has_embedded_lyrics || current.id3->lyrics_size <= 0)
+        return false;
+    fd = rb->open(current.mp3_file, O_RDONLY);
+    if (fd < 0)
+        return false;
+
+    /* timed text scrolls with the song, plain text is shown as it is */
+    current.type = ID3_USLT;
+    parse_embedded_lines(fd, is_lrc_line);
+    parse_embedded_lines(fd, current.type == ID3_SYLT ? parse_lrc_line
+                                                     : parse_txt_line);
+    rb->close(fd);
+
+    /* nothing points into the music file: edits are saved to a new .lrc */
+    for (lrc_line = current.ll_head; lrc_line; lrc_line = lrc_line->next)
+        lrc_line->file_offset = -1;
+    current.offset_file_offset = -1;
+
+    rb->strcpy(current.lrc_file, current.mp3_file);
+    current.loaded_lrc = true;
+    calc_brpos(NULL, 0);
+    init_time_tag();
+    return true;
+}
 #endif /* LRC_SUPPORT_ID3 */
 
 /*******************************
@@ -1590,6 +1682,16 @@ static void display_time(void)
         display->set_viewport(&vp_info[i]);
         display->setfont(FONT_SYSFIXED);
         display->putsxy(0, y, temp_buf);
+#ifdef HAVE_TOUCHSCREEN
+        if (i == SCREEN_MAIN)
+        {
+            /* where a tap goes back, in either touchscreen mode */
+            static const char back[] = "< Back";
+            int w;
+            display->getstringsize(back, &w, NULL);
+            display->putsxy(vp_info[i].width - w, y, back);
+        }
+#endif
         rb->gui_scrollbar_draw(display, 0, y+SYSFONT_HEIGHT+1,
                                vp_info[i].width, SYSFONT_HEIGHT-2,
                                current.length, 0, current.elapsed, HORIZONTAL);
@@ -2557,6 +2659,16 @@ static int handle_button(void)
     int ret = LRC_GOTO_MAIN;
     static int step = 0;
     int limit, button = rb->get_action(CONTEXT_WPS, HZ/10);
+#ifdef HAVE_TOUCHSCREEN
+    /* With the touchscreen in point mode, a tap anywhere goes back;
+       in grid mode, the top right cell does (ACTION_WPS_BROWSE). */
+    if (button == ACTION_TOUCHSCREEN)
+    {
+        struct gesture_event gevent;
+        if (rb->action_gesture_get_event(&gevent) && gevent.id == GESTURE_TAP)
+            button = ACTION_WPS_BROWSE;
+    }
+#endif
     switch (button)
     {
         case ACTION_WPS_BROWSE:
@@ -2760,6 +2872,8 @@ static int lrc_main(void)
             {
                 /* no lyrics file found. try to read from id3 tag. */
                 current.found_lrc = read_id3();
+                if (!current.found_lrc)
+                    current.found_lrc = read_embedded_lyrics();
             }
 #endif
         }
@@ -2812,6 +2926,13 @@ enum plugin_status plugin_start(const void* parameter)
     uifont = rb->screens[0]->getuifont();
     font_ui_height = rb->font_get(uifont)->height;
 
+#ifdef HAVE_TOUCHSCREEN
+    /* Plugins start in grid mode; follow the user's setting so that in
+       point mode a tap goes back (see handle_button). */
+    rb->touchscreen_set_mode(rb->global_settings->touch_mode);
+    /* don't take the tap that opened us for one that should close us */
+    rb->action_gesture_reset();
+#endif
     lrc_buffer = rb->plugin_get_buffer(&lrc_buffer_size);
     lrc_buffer = ALIGN_UP(lrc_buffer, 4); /* 4 bytes aligned */
     lrc_buffer_size = (lrc_buffer_size - 4)&~3;
