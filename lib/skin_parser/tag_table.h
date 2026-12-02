@@ -316,6 +316,8 @@ enum skin_token_type {
     SKIN_TOKEN_DRAWRECTANGLE,
 
     SKIN_TOKEN_VISUALIZER,
+
+    SKIN_TOKEN_LYRICS_AVAILABLE,
 };
 
 /*
