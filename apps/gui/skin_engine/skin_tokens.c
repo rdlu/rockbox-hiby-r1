@@ -46,6 +46,7 @@
 #include "albumart.h"
 #include "playlist.h"
 #include "playback.h"
+#include "lyrics.h"
 #include "metadata.h"
 #include "crc32.h"
 #include "file.h"
@@ -1639,6 +1640,9 @@ const char *get_token_value(struct gui_wps *gwps,
             else
                 return NULL;
 #endif
+
+        case SKIN_TOKEN_LYRICS_AVAILABLE:
+            return lyrics_available(state->id3) ? "l" : NULL;
 
 #if (CONFIG_LED == LED_VIRTUAL) || defined(HAVE_REMOTE_LCD)
         case SKIN_TOKEN_VLED_HDD:

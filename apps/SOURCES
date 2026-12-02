@@ -45,6 +45,7 @@ menus/sound_menu.c
 #if CONFIG_RTC
 menus/time_menu.c
 #endif
+lyrics.c
 misc.c
 open_plugin.c
 onplay.c

@@ -269,6 +269,8 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_DRAWRECTANGLE, "dr",   "[IP][IP][ip][ip]|ss", SKIN_REFRESH_STATIC),
     /* audio visualizer: x, y, width, height, all optional */
     TAG(SKIN_TOKEN_VISUALIZER,    "vz",   "|[ip][ip][ip][ip]", SKIN_REFRESH_PEAK_METER),
+    /* true if the playing track has lyrics the lyrics viewer can show */
+    TAG(SKIN_TOKEN_LYRICS_AVAILABLE, "ly", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_UNKNOWN,       ""  ,   "", 0)
     /* Keep this here to mark the end of the table */
 };
