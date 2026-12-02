@@ -535,6 +535,16 @@ from a touch area with \config{setting\_inc}, using their configuration names
 \config{visualizer} and \config{visualizer type}.
 }
 
+\section{Lyrics}
+  \begin{tagmap}
+    \config{\%ly}  & True if the playing track has lyrics the
+          \setting{LRC Player} plugin can show: embedded in its tags (ID3
+          SYLT or USLT frames, or a FLAC \config{LYRICS} comment), or in a
+          \config{.lrc}, \config{.lrc8}, \config{.snc} or \config{.txt}
+          file named after it. Use it in a conditional, such as
+          \config{\%?ly<LRC|>}. \\
+  \end{tagmap}
+
 \opt{recording}{
 \section{Recording}
 These tags are meant for the recording screen (\fname{.wrs}, and
