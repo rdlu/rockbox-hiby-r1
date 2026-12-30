@@ -553,7 +553,7 @@ long read_vorbis_tags(int fd, struct mp3entry *id3,
                 (!id3->has_embedded_lyrics || !strcasecmp(name, "LYRICS")))
             {
                 id3->has_embedded_lyrics = true;
-                id3->lyrics_pos = lseek(file.fd, 0, SEEK_CUR) - read_len;
+                id3->lyrics_pos = vr_tell(&r) - read_len;
                 id3->lyrics_size = len;
             }
             continue;
